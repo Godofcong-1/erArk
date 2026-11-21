@@ -655,10 +655,10 @@ FEAST_EFFECT_TEXT = {
     "reunion": (_("团圆"), _("入席者疲劳 −50、怒气清零、解除对你的生气")),
     "hearty": (_("饱足"), _("入席者疲劳 −30")),
     "melody": (_("安眠曲"), _("入席者欲望 −30")),
-    "starlight": (_("星光助兴"), _("入席者疲劳 −20，对你的好意增加")),
+    "starlight": (_("星光助兴"), _("入席者疲劳 −20，欲情 +4000")),
     "sakura": (_("花见之情"), _("入席者对你的好感 +25%")),
     "family": (_("家规约束"), _("你亲手做的这桌：信赖 +50%")),
-    "tea": (_("清茶淡点"), _("轻食：入席者只吃个半饱（饥饿值减半，不会清零）")),
+    "tea": (_("清茶淡点"), _("轻食：入席者只吃个半饱（饥饿值减半，不会清零；约 1 小时后可再进食）")),
     "golden": (_("黄金满席"), _("进食收益 ×1.25")),
     "anniversary": (_("周年同庆"), _("进食收益 ×1.5")),
 }
@@ -785,6 +785,10 @@ CHEER_STATE_IDS = (17, 18, 19, 20)
 """ 「抚慰」扣除的负面状态 id：苦痛 / 恐怖 / 抑郁 / 反感。
 **写死 id 而不是按 CSV 里的中文状态名反查**：状态名在加载时会被翻译（en/ko 下变成 Pain 等），
 按名字匹配在非中文环境会取到空列表，抚慰就静默变成空操作 """
+STARLIGHT_DESIRE_GAIN = 4000
+""" 「星光助兴」固定加多少欲情（状态 12）。参照量级：一次媚药 10000 → Lv5，
+游戏自带「大量欲情」（部位绝顶·大）1000 → Lv3；4000 落在 Lv4（媚药的 40%）。
+用固定值而不是 state_add 倍数：庆典固定效果的数值不该随品质/催眠/调香一起飘 """
 CHEER_MIN_DEDUCT = 1500
 """ 「抚慰」型自选特技的最低扣除量：扣除 = max(当前值 × 比例, 本值)，**不设上限**
 数值依据（真实存档状态存量 + 结算公式复算）：
@@ -1180,28 +1184,23 @@ def dish_special_effect_text(food_cid) -> str:
 
 def get_helpers() -> list:
     """
-    获取当前可协助烹饪的帮厨名单
-    只取原版助理（Character.assistant_character_id）里，处于智能跟随(1)且与博士同场景者，最多3名。
+    获取当前可协助烹饪的帮厨名单：助理本人，若与博士同场景
     Return arguments:
-    list -- 帮厨角色id列表
+    list -- 帮厨角色id列表（未设置助理或不在同一场景时为空）
     """
     pl = cache.character_data[0]
-    aid = getattr(pl, "assistant_character_id", 0)
-    if not aid or aid == 0 or aid == pl.cid or aid not in cache.character_data:
+    if not pl.assistant_character_id:
         return []
-    helper = cache.character_data[aid]
-    # 智能跟随：只有跟随状态的助理才会跟到厨房来
-    if getattr(helper.sp_flag, "is_follow", 0) != 1:
+    helper = cache.character_data[pl.assistant_character_id]
+    from Script.Design import map_handle
+    if map_handle.get_map_system_path_str_for_list(helper.position) != map_handle.get_map_system_path_str_for_list(pl.position):
         return []
-    from Script.Design import map_handle as _mh
-    if _mh.get_map_system_path_str_for_list(helper.position) != _mh.get_map_system_path_str_for_list(pl.position):
-        return []
-    return [aid]
+    return [pl.assistant_character_id]
 
 
 def get_helper_time_mult() -> float:
     """
-    获取帮厨耗时系数：每名-10%，最多3名
+    获取帮厨耗时系数：每名 -10%
     Return arguments:
     float -- 耗时倍率（小于1为缩短）
     """

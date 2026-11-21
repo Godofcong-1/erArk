@@ -8357,8 +8357,6 @@ def handle_eat_add_just(
                         base_chara_favorability_and_trust_common_settle(character_id, int(state_add * 0.5), False, 0, 0, change_data, chara_id)
                     finally:
                         character_data.target_character_id = _saved_target
-                if feast_effect == "starlight":
-                    base_chara_state_common_settle(chara_id, state_add * 2, 11, 0, change_data_to_target_change = change_data)
 
         # 仅食物加体力（本菜装了「体力」型自选特技时按倍率放大）
         # 注意：**不能在这里提前 int()** —— hpmp_add 常年只有 1~20，先取整会把 +15% 整个抹平；
@@ -8409,6 +8407,16 @@ def handle_eat_add_just(
                 target_data.desire_point = max(0, target_data.desire_point - 30)
             elif feast_effect == "starlight":
                 target_data.tired_point = max(0, target_data.tired_point - 20)
+                # 星光助兴 = 把人「点起来」：直接加固定值欲情（state 12），不走通用状态结算——
+                # 那条会再乘角色系数并叠十分之一存量，量会随品质/催眠/调香飘，不是「固定效果」该有的样子。
+                # 参照量级：一次媚药 10000（Lv5）、游戏自带「大量欲情」1000（Lv3）；
+                # 4000 落在 Lv4，是媚药的 40%，够「上火」但推不到媚药那一档。
+                # 放这一块而不是 NPC 专属块：欲情是身体状态（body_state_set），博士自己也会涨，
+                # 「入席者」包含博士，与上面「自身状态类对所有入席者生效」一致
+                target_data.status_data.setdefault(12, 0)
+                target_data.status_data[12] = min(99999, target_data.status_data[12] + _cooking.STARLIGHT_DESIRE_GAIN)
+                target_change.status_data.setdefault(12, 0)
+                target_change.status_data[12] += _cooking.STARLIGHT_DESIRE_GAIN
 
         # 本菜自选特技的「状态向」进食效果：对**食用者**生效（含博士）
         # 例外：「好感/信赖」是干员→博士方向的存储，博士不适用（传 0 会落回 target 造成重复加值）
