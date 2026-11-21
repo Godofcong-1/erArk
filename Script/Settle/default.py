@@ -8426,8 +8426,6 @@ def handle_eat_add_just(
             _special_gain = 23 if dish_special_ex else 15
             if dish_special_dim == "疲劳":
                 target_data.tired_point = max(0, target_data.tired_point - _special_gain)
-            elif dish_special_dim == "怒气":
-                target_data.angry_point = max(0, target_data.angry_point - _special_gain)
             elif dish_special_dim == "抚慰":
                 # 扣除 = max(当前值 × 比例, 下限)，EX 比例 15%/下限 ×1.5；**不设上限**（比例项自带自限性）
                 _cheer_rate = 0.15 if dish_special_ex else 0.10

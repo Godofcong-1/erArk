@@ -686,7 +686,6 @@ def _get_feast_npcs() -> list:
     Return arguments:
     list -- 干员角色id列表（不含博士）
     """
-    pl = cache.character_data[0]
     eaters = []
     try:
         from Script.Design import map_handle
@@ -707,20 +706,6 @@ def _get_feast_npcs() -> list:
             continue
         eaters.append(cid)
     return eaters
-
-
-def get_feast_eater_count(include_player: bool = False) -> int:
-    """
-    获取一场会食的参与人数
-    Keyword arguments:
-    include_player -- 是否把博士计入，默认为False
-    Return arguments:
-    int -- 参与人数
-    """
-    n = len(_get_feast_npcs())
-    if include_player:
-        n += 1
-    return n
 
 
 # ================= 烹饪辅助（大师/收藏/熟练度） =================
@@ -986,7 +971,6 @@ def add_proficiency(food_cid: int) -> None:
         data = {}
         setattr(ri, PROFICIENCY_ATTR, data)
     fid = _fid(food_cid)
-    old_tier = get_prof_tier(fid)
     # 熟练度按"制作一次"结算，不随份数倍增（批量制作不再一次拉满）
     data[fid] = data.get(fid, 0) + PROF_GAIN_PER_MAKE
     # 自选特技由玩家自己在确认页选择（见 set_dish_special_slot），跨阶不再自动写档
@@ -1099,18 +1083,6 @@ def get_dish_special_slot(food_cid) -> int:
     if not isinstance(slot, int) or not dish_special_row(food_cid, slot):
         return 0
     return slot
-
-
-def get_dish_special_choice(food_cid) -> str:
-    """
-    获取玩家为这道菜选定的自选特技名（未选择或已失效时为空字符串）
-    Keyword arguments:
-    food_cid -- 菜谱id
-    Return arguments:
-    str -- 候选名
-    """
-    item = get_dish_special(food_cid)
-    return item[0] if item else ""
 
 
 def set_dish_special_slot(food_cid, slot: int) -> None:
