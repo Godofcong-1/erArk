@@ -277,7 +277,7 @@ class FoodBagPanel:
             elif self.now_panel == _("酒类") and recipe_data is not None and recipe_data.type != 3:
                 continue
             # 分组键与上游保持一致：(菜谱id, 调味类型)；自选特技是"这一份食物"的标签，
-            # 只在绘制时再按特技把同一堆拆开（见 draw 里的 split_food_group_by_special），不改分组键的结构
+            # 只在绘制时再按特技把同一堆拆开（见本文件的 split_by_dish_special），不改分组键的结构
             group_key = (food_data.recipe, food_data.special_seasoning)
             # 如果是正常调味食物，则加入group_normal，否则加入group_special
             if food_data.special_seasoning == 0:

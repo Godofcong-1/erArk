@@ -67,7 +67,7 @@ class Make_food_Panel:
         """
         当前的烹饪模式（读罗德岛缓存，按做饭类型记忆玩家上一次的选择）
         Return arguments:
-        int -- 烹饪模式：0标准，1精细
+        int -- 烹饪模式：0标准，1精细，2大师
         """
         return cache.rhodes_island.makefood_cook_mode.get(self.make_food_type, 0)
 
@@ -76,7 +76,7 @@ class Make_food_Panel:
         """
         设置烹饪模式并写回罗德岛缓存，使下次打开同类型面板时沿用
         Keyword arguments:
-        cook_mode -- 烹饪模式：0标准，1精细
+        cook_mode -- 烹饪模式：0标准，1精细，2大师
         """
         cache.rhodes_island.makefood_cook_mode[self.make_food_type] = cook_mode
 
@@ -477,7 +477,7 @@ class Make_food_Panel:
         """
         切换烹饪模式
         Keyword arguments:
-        cook_mode -- 烹饪模式：0标准，1精细，2大师
+        cook_mode -- 烹饪模式：0标准，1精细，2大师，2大师
         """
         self.cook_mode = cook_mode
 
@@ -490,7 +490,8 @@ class Make_food_Panel:
         # 类型名称映射
         type_name_map = {
             0: _("正餐"), 1: _("零食"), 2: _("饮品"), 3: _("酒类"),
-            4: _("乳制品"), 5: _("预制食物"), 8: _("加料咖啡"), 9: _("其他")
+            4: _("乳制品"), 5: _("预制食物"), 8: _("加料咖啡"), 9: _("其他"),
+            cooking.FEAST_TYPE: cooking.FEAST_TAB_NAME,
         }
         difficulty_name_map = {-1: _("无"), 0: _("简单(0-3)"), 1: _("中等(4-6)"), 2: _("困难(7+)")}
         time_name_map = {-1: _("无"), 0: _("快速(≤30分)"), 1: _("中等(31-60分)"), 2: _("耗时(61+分)")}
@@ -537,7 +538,8 @@ class Make_food_Panel:
         # 类型名称映射
         type_name_map = {
             0: _("正餐"), 1: _("零食"), 2: _("饮品"), 3: _("酒类"),
-            4: _("乳制品"), 5: _("预制食物"), 8: _("加料咖啡"), 9: _("其他")
+            4: _("乳制品"), 5: _("预制食物"), 8: _("加料咖啡"), 9: _("其他"),
+            cooking.FEAST_TYPE: cooking.FEAST_TAB_NAME,
         }
         difficulty_options = [
             (-1, _("不限")), (0, _("简单(0-3)")), (1, _("中等(4-6)")), (2, _("困难(7+)"))
@@ -774,7 +776,7 @@ class SeeFoodListByFoodNameDraw:
         self.special_seasoning = text[2]
         """ 调味类型 """
         self.cook_mode = text[3]
-        """ 烹饪模式：0标准模式，1精细模式 """
+        """ 烹饪模式：0标准模式，1精细模式，2大师模式 """
         self.make_food_type = text[4]
         """ 做饭类型：0普通做饭，1泡咖啡，2酒类 """
         self.draw_text: str = ""

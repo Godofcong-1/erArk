@@ -8256,7 +8256,10 @@ def handle_eat_add_just(
     else:
         eat_flag = False
     # 庆典料理：作为正餐入席；博士发起会食，同场景干员共同享用
-    feast_flag = recipe_id in _cooking.FEAST_DATA_BY_CID
+    # 「是不是庆典菜」只看菜谱 type —— 与庆典页签、可制作性用的是同一个判据，
+    # 不会出现「加了菜谱忘登记 dict 就变成伪装成庆典菜的普通菜」这种静默错位。
+    # FEAST_DATA_BY_CID 只负责这道菜的效果名与进食倍率。
+    feast_flag = recipe_data.type == _cooking.FEAST_TYPE
     feast_data = _cooking.FEAST_DATA_BY_CID.get(recipe_id, {"effect": "base", "mult": 1.0})
     feast_effect = feast_data["effect"]
     feast_mult = feast_data["mult"]
@@ -8300,6 +8303,16 @@ def handle_eat_add_just(
     dish_special_dim = _cooking.get_food_special_dim(now_food)
     dish_special_ex = _cooking.is_dish_special_ex(recipe_id)
     dish_special_rate = 0.23 if dish_special_ex else 0.15
+
+    # 没有一个人入席就什么都不做：会食名单为空时（同场景干员全在睡/无意识/烂醉，
+    # 或特殊调味被全员拒绝）如果照删食物，菜会凭空消失且只播一句「开席！0 人」。
+    # 食物留在背包里，玩家换个时机再来。
+    if not eat_food_chara_id_list:
+        if character_id == 0:
+            _no_eater_draw = draw.WaitDraw()
+            _no_eater_draw.text = _("\n○没有一位干员入席，这桌没有开成（食物仍在你手上）\n")
+            _no_eater_draw.draw()
+        return
 
     # 删除该食物
     handle_delete_food(character_id,add_time=add_time,change_data=change_data,now_time=now_time)
@@ -8436,6 +8449,10 @@ def handle_eat_add_just(
                         continue
                     _neg_cut = min(_neg_now, max(int(_neg_now * _cheer_rate), _cheer_min))
                     target_data.status_data[_neg_state] = _neg_now - _neg_cut
+                    # 同步记到结算变更里，否则玩家看不到「苦痛 −1500」这行提示
+                    # （settle_behavior 的状态输出只遍历 change_data.status_data）
+                    target_change.status_data.setdefault(_neg_state, 0)
+                    target_change.status_data[_neg_state] -= _neg_cut
             elif dish_special_dim in ("好感", "信赖") and chara_id:
                 _saved_special_target = character_data.target_character_id
                 character_data.target_character_id = chara_id

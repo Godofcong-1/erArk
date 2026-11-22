@@ -687,10 +687,13 @@ def _get_feast_npcs() -> list:
     list -- 干员角色id列表（不含博士）
     """
     eaters = []
+    from Script.Design import map_handle
     try:
-        from Script.Design import map_handle
         scene_ids = map_handle.get_chara_now_scene_all_chara_id_list(0)
-    except Exception:
+    except Exception as err:
+        # 取场景不该失败；真失败了要说一声，否则「场景里确实没人」和「这里出错了」
+        # 在表现上完全一样（都是空名单、开席 0 人）
+        print("debug 会食取同场景干员失败: %r" % (err,))
         return []
     for cid in scene_ids:
         if cid == 0 or cid not in cache.character_data:
@@ -961,7 +964,8 @@ def get_prof_tier(food_cid: int) -> int:
 
 def add_proficiency(food_cid: int) -> None:
     """
-    制作完成后累计熟练度，跨入宗师时赋予该菜谱配置的特技
+    制作完成后累计熟练度（每次 +PROF_GAIN_PER_MAKE，不随份数倍增）。
+    自选特技不再跨阶自动写入，改由玩家在确认页自己选（见 set_dish_special_slot）
     Keyword arguments:
     food_cid -- 菜谱id
     """
