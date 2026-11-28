@@ -858,14 +858,10 @@ def player_target_as(character_id: int):
     finally:
         player_data.target_character_id = original_target_character_id
 
-
-PLURAL_ORGASM_COMBINE_ADULT_TALENT_SET = {105, 106, 107}
-""" 组合文本要求的成年阶段素质（大姐姐 / 熟女 / 人妻）：游戏没有年龄字段，年龄只由阶段素质表示，没有成年阶段素质的一律视为年龄不明 """
 PLURAL_ORGASM_COMBINE_EXCLUDE_AREA_SET = {"教", "关押"}
 """ 不使用组合文本的区域：教育区（课堂与实践教室）、关押区 """
 PLURAL_ORGASM_COMBINE_SEGMENT_ORDER = {"A": 0, "B": 1, "C": 2}
 """ 组合文本里各段的分组顺序：先拼全部 A 段，再拼 B 段，最后拼 C 段 """
-
 
 def get_ancestor_id_set(character_id: int) -> set:
     """
@@ -890,70 +886,6 @@ def get_ancestor_id_set(character_id: int) -> set:
             if parent_id >= 0:
                 pending_id_list.append(parent_id)
     return ancestor_id_set
-
-
-def judge_plural_orgasm_combine_talk(character_id: int) -> bool:
-    """
-    判断该干员的多重绝顶能否使用组合纸娃娃地文；不能时按原流程逐部位出文本、再出多重绝顶的地文
-    Keyword arguments:
-    character_id -- 绝顶的干员id
-    Return arguments:
-    bool -- 可以使用组合文本时为True
-    功能: 只有明确成年、清醒、未受胁迫、与在场的H参与者没有血缘时才使用组合文本，以下任一情形都不用：
-          年龄：有未成年素质或婴儿 / 幼女 / 萝莉 / 少女阶段，或没有大姐姐 / 熟女 / 人妻阶段素质（年龄不明）；
-          校园：学生岗位，或身在教育区；
-          血缘：是玩家的后代，或同一场景里在H中的其他角色与她有共同祖先（母女、姐妹等）；
-          意识：任何无意识状态（睡眠、醉酒、时停、平然 / 空气 / 体控 / 心控催眠），或身上仍有催眠子状态；
-          胁迫：时停解放、被监禁、正在逃跑、被装袋搬运、身在关押区、对博士生气
-    """
-    from Script.System.Education_System import education_constant
-
-    character_data: game_type.Character = cache.character_data[character_id]
-    hypnosis_data = character_data.hypnosis
-    # 年龄
-    if not handle_premise.handle_self_adult(character_id):
-        return False
-    if not any(character_data.talent.get(talent_id, 0) for talent_id in PLURAL_ORGASM_COMBINE_ADULT_TALENT_SET):
-        return False
-    # 校园
-    if character_data.work.work_type == education_constant.STUDENT_WORK_TYPE:
-        return False
-    if character_data.position and character_data.position[0] in PLURAL_ORGASM_COMBINE_EXCLUDE_AREA_SET:
-        return False
-    # 血缘
-    ancestor_id_set = get_ancestor_id_set(character_id)
-    if 0 in ancestor_id_set:
-        return False
-    scene_path_str = map_handle.get_map_system_path_str_for_list(character_data.position)
-    if scene_path_str in cache.scene_data:
-        for other_id in cache.scene_data[scene_path_str].character_list:
-            if other_id in {0, character_id} or other_id not in cache.character_data:
-                continue
-            if not cache.character_data[other_id].sp_flag.is_h:
-                continue
-            if ancestor_id_set & get_ancestor_id_set(other_id):
-                return False
-    # 意识
-    if handle_premise.handle_unconscious_flag_ge_1(character_id) or character_data.sp_flag.sleep_h_awake:
-        return False
-    if (
-        hypnosis_data.blockhead
-        or hypnosis_data.active_h
-        or hypnosis_data.roleplay
-        or hypnosis_data.pain_as_pleasure
-        or hypnosis_data.increase_body_sensitivity
-        or hypnosis_data.force_ovulation
-    ):
-        return False
-    # 胁迫
-    if handle_premise.handle_self_time_stop_orgasm_relase(character_id):
-        return False
-    if character_data.sp_flag.imprisonment or character_data.sp_flag.escaping or character_data.sp_flag.be_bagged:
-        return False
-    if character_data.sp_flag.angry_with_player:
-        return False
-    return True
-
 
 def handle_plural_orgasm_talk(character_id: int, plural_behavior_id: str, part_behavior_id_list: list):
     """
