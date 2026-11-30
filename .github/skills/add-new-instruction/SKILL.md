@@ -1,6 +1,6 @@
 ---
 name: add-new-instruction
-description: 为 erArk 新增一个玩家指令及其行为、前提、结算、口上的完整实施流程，含一段行为与二段行为的选型区分。当需要新增游戏指令、行为、二段行为、或为指令补齐前提/结算/口上时使用。
+description: 为 erArk 新增一个玩家指令及其行为、前提、结算、文本的完整实施流程，含一段行为与二段行为的选型区分；文本默认全部用纸娃娃地文，常规的一段 / 二段行为地文只在用户明确要求时写。当需要新增游戏指令、行为、二段行为、或为指令补齐前提/结算/文本时使用。
 ---
 
 # Skill Instructions
@@ -36,7 +36,7 @@ description: 为 erArk 新增一个玩家指令及其行为、前提、结算、
 2. 同一功能需要 H 与日常都可用时：**拆两条指令共用一个行为**（H 版 SEX 类 + `TARGET_IS_H`；非H版 OBSCENITY 类 + `_daily` 后缀 + `NOT_H` + 合意前提如 `T_NORMAL_56_OR_UNCONSCIOUS_FLAG`）。先例：`clyster`/`continue_clyster`。
 3. `data/csv/Behavior_Data.csv` 加行为（`duration` 分钟数；玩家专属指令 `trigger` 填 `pl`）。
 4. `data/csv/Behavior_Introduce.csv` 加行为介绍。
-5. `data/csv/Behavior_Effect.csv` 加行挂效果 id。**即使结算不走行为结算器，也必须挂空结算 `9999`**——`settle_behavior.py` 只对存在于该表的行为触发口上。
+5. `data/csv/Behavior_Effect.csv` 加行挂效果 id。**即使结算不走行为结算器，也必须挂空结算 `9999`**——`settle_behavior.py` 只对存在于该表的行为触发口上（纸娃娃地文同样如此）。
 
 ### 第三步：常量（全部手工维护）
 
@@ -69,7 +69,11 @@ description: 为 erArk 新增一个玩家指令及其行为、前提、结算、
 3. `Script/Design/handle_premise/` 按主题选模块加 `@add_premise` 函数（返回 1/0）：19 个主题文件 `handle_premise_<主题>.py`（H / ability / arts / assistant / base_value / body_manage / cloth / dirty / entertainment / fall / first / food / last_cmd / other / place / sp_flag / talent / time / work），选与分类词对应者。
 4. 同步 `tools/ArkEditor/csv/Premise.csv`（四列 `cid,premise_name,premise_type,premise`，`premise_type` 填与 docstring 相同的分类词）。
 
-### 第七步：口上
+### 第七步：文本（默认用纸娃娃地文）
+
+**默认不写常规地文**：新指令的文本默认全部用纸娃娃地文，不写 `data/talk` 下的一段行为地文与二段行为地文。行为没有常规地文时，结算会直接用纸娃娃地文（`talk.choice_talk_from_talk_data`，一段、二段行为都走这里；设置项「全角色是否使用通用文本」默认开启）。这一步只做纸娃娃地文的准备：在 `tools/AI/纸娃娃指令地文/make_specs.py` 的 `TABLE`（与 `FLAGS`）里给行为 en_name 加一行，运行 `.conda\python.exe tools/AI/纸娃娃指令地文/make_specs.py`（只补缺的块，不要加 `--force`），字段与开关见同目录的 `写作指南.md`；文本本身用 skill `paperdoll-instruct-text` 另写。前提是 `Behavior_Effect.csv` 有这个行为的行（第二步），否则结算时什么文本都不出。
+
+下面 7a、7b 只在**用户明确要求写常规地文**时照做；已有的常规地文不删不改。
 
 **7a 一段行为口上**：`data/talk/` 按分类目录建 CSV（五列 `cid,behavior_id,adv_id,premise,context`，表头 5 行照抄同目录文件）。`behavior_id` 填行为小写 en_name（共用行为的指令自动共用口上）；`premise` 填前提小写 cid（默认 `high_1`）；文本用 `{Name}`/`{TargetName}` 占位符。显示时机：`talk.handle_talk` 在结算数值前触发，一次行为一条。cid 无跨文件冲突问题（buildconfig 自动加文件名前缀），各文件从 1000 起编号即可。需要按场景区分文案时优先用现成参数化 CVP token（如 `CVP_A1_Gift|35_G_0` 礼物id、`CVP_A2_T|20_E_1` 交互对象素质）；无现成 token 再走：结算里往 `SPECIAL_FLAG` 写标记 → 为标记做一对前提 → 口上各行分配对应前提。
 
@@ -101,7 +105,7 @@ description: 为 erArk 新增一个玩家指令及其行为、前提、结算、
 2. 常量两处照既有条目位置添加：`Script/Core/constant/SecondBehavior.py`、`Behavior.py`。
 3. 在结算代码的触发点调 `second_behavior.character_get_second_behavior(character_id, "en_name")`（可在 `Script/Settle/`、`second_behavior.py`、各子系统 handle 中，视反应来源而定）。
 4. `data/csv/Behavior_Effect.csv` 必须加行：有数值效果挂对应效果 id（`Script/Settle/Second_effect.py` 中 `@add_settle_second_behavior_effect` 注册）；无数值效果挂空结算 `999`（二段行为的空结算是 999，不是一段行为的 9999）；需跨场景生效改挂 `998`/`997`（见 7b）。
-5. 口上按第七步 7b 建 `data/talk/system/second_*.csv` 条目。
+5. 文本默认用纸娃娃地文（第七步，以二段行为的 en_name 为键）；用户明确要求常规地文时才按 7b 建 `data/talk/system/second_*.csv` 条目。
 6. 同步 `tools/ArkEditor/csv/Behavior_Data.csv`。
 7. `python buildconfig.py` 后验证：`game_config.config_behavior` 含新 cid、`config_behavior_effect_data` 含新 en_name、（如挂了 997/998）`config_behavior_must_settle_cid_list`/`config_behavior_must_show_cid_list` 含新 en_name。
 
