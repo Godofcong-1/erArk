@@ -1,5 +1,5 @@
 # -*- coding: UTF-8 -*-
-"""在无头游戏里核对 H 指令纸娃娃地文：五档 + 通用、各无意识差分、各有意识差分各自只在对应状态命中、权重桶符合设计，整段展开无残留占位符
+"""在无头游戏里核对 H 指令纸娃娃地文：五档 + 通用、各无意识差分、各有意识差分、部位素质差分各自只在对应状态命中、权重桶符合设计，整段展开无残留占位符
 
 用法（buildconfig 之后，在仓库根目录运行）:
     .conda\\python.exe tools/AI/纸娃娃指令地文/verify_paperdoll.py <行为id>... [--samples]
@@ -76,6 +76,60 @@ assert sorted(list(MODE_STATE) + PRISON_GROUP + ["常规"]) == sorted(gen_paperd
 # 隐奸前提要求场景里有一个不在隐奸中的清醒旁人（隐奸开始时玩家与交互对象都会标上同一个模式，见 hidden_sex_panel）
 bystander = make_character(2, "旁观干员", position=npc.position)
 headless_base._scene_list_add(headless_base.scene_str(player.position), 0)
+
+
+def trait_state(premise):
+    """把部位素质的前提拆成 (种类, 值)：CVP_A2_T|<素质id>_E_1 为交互对象的素质，jj_<n> 为玩家的阴茎大小"""
+    if premise.startswith("jj_"):
+        return "jj", int(premise[3:])
+    assert premise.startswith("CVP_A2_T|") and premise.endswith("_E_1"), premise
+    return "talent", int(premise[len("CVP_A2_T|") : -len("_E_1")])
+
+
+# 部位素质差分：组名 -> (种类, 值)。独立于 gen_paperdoll 硬编码（对照 data/csv/Talent.csv 与 JJ.csv），
+#   免得 gen 里把素质 id 写错时，核对照着错的 id 开关、照样通过
+TRAIT_STATE = {
+    "小臀": ("talent", 126),
+    "普臀": ("talent", 127),
+    "巨臀": ("talent", 128),
+    "细腿": ("talent", 129),
+    "肉腿": ("talent", 130),
+    "绝壁": ("talent", 121),
+    "贫乳": ("talent", 122),
+    "普乳": ("talent", 123),
+    "巨乳": ("talent", 124),
+    "爆乳": ("talent", 125),
+    "泌乳": ("talent", 27),
+    "未初潮": ("talent", 6),
+    "刚受精怀孕": ("talent", 20),
+    "妊娠中期": ("talent", 21),
+    "育儿期": ("talent", 24),
+    "小足": ("talent", 131),
+    "长足": ("talent", 132),
+    "短小": ("jj", 0),
+    "普通": ("jj", 1),
+    "粗大": ("jj", 2),
+    "巨根": ("jj", 3),
+}
+TRAIT_TALENTS = [value for kind, value in TRAIT_STATE.values() if kind == "talent"]
+# 让所有阴茎素质前提都不成立的阴茎大小（jj_0～jj_3 都不等于它）
+NO_JJ_SIZE = -1
+
+
+def set_trait(trait, on):
+    """开关一种部位素质：素质类设交互对象的素质，阴茎类设玩家的阴茎大小（关闭时设成哪一档都不是）"""
+    kind, value = TRAIT_STATE[trait]
+    if kind == "talent":
+        npc.talent[value] = 1 if on else 0
+    else:
+        player.pl_ability.jj_size = value if on else NO_JJ_SIZE
+
+
+def clear_traits():
+    """关掉全部部位素质（测试干员默认带着绝壁素质，玩家默认阴茎大小为普通）"""
+    for talent_id in TRAIT_TALENTS:
+        npc.talent[talent_id] = 0
+    player.pl_ability.jj_size = NO_JJ_SIZE
 
 
 def set_group_sex(on, exhibition_ability):
@@ -182,12 +236,80 @@ def check_conscious(behavior, conscious_flag, samples):
     set_variant(0, False, "")
 
 
+def check_part_traits(behavior, conscious_flag, samples):
+    """核对部位素质差分：每种素质的有意识组只在她清醒时、无意识组只在任意一种无意识状态下命中，且只在该素质开着时命中，权重固定
+
+    参数:
+        behavior (str): 行为id
+        conscious_flag (bool): 该指令是否写了有意识差分（私下独处时另外命中常规，被监禁时由监禁差分替换五档）
+        samples (list): 展开样本 [(状态名, 文本)]，原地追加
+    """
+    set_variant(0, False, "")
+    clear_traits()
+    spec = gen_paperdoll.load_spec(behavior)
+    tiered_flag = gen_paperdoll.has_tiered(spec)
+    private_groups = [gen_paperdoll.GENERAL_GROUP] + (["常规"] if conscious_flag else [])
+    for trait in gen_paperdoll.part_trait_names(spec):
+        conscious_group = f"{trait}(有意识)"
+        unconscious_group = f"{trait}(无意识)"
+        set_trait(trait, True)
+        # 有意识组：未陷落、思慕或恋慕、恋人或爱侣三档私下独处时都与本档、通用同时命中，权重固定为 TRAIT_WEIGHT
+        for talent_id, tier in ((None, 0), (201, 1), (203, 2)):
+            set_fall(talent_id)
+            for part in ("A", "B", "C"):
+                weights = hit_weights(behavior, part)
+                expect = expect_cids(behavior, part, [tier] + private_groups + [conscious_group])
+                check(f"{behavior} {conscious_group} 档{tier} {part}段", set(weights) == expect, sorted(set(weights) ^ expect)[:3])
+                check(f"{behavior} {conscious_group} 档{tier} {part}段 权重", group_weight(behavior, part, conscious_group, weights) == {gen_paperdoll.TRAIT_WEIGHT}, group_weight(behavior, part, conscious_group, weights))
+            for _ in range(3):
+                text = expand(behavior)
+                check(f"{behavior} {conscious_group} 档{tier} 整段展开", "{" not in text and "}" not in text and len([x for x in text.split("\n") if x]) == 3, repr(text))
+        samples.append((conscious_group, text))
+        set_fall(None)
+        if conscious_flag:
+            # 有意识差分的方式开着时照样命中（与方式、本档、通用混抽）
+            MODE_STATE["浴室"](True)
+            hit = hit_cids(behavior, "B")
+            expect = expect_cids(behavior, "B", [0, gen_paperdoll.GENERAL_GROUP, "浴室", conscious_group])
+            check(f"{behavior} {conscious_group} 浴室时命中", hit == expect, sorted(hit ^ expect)[:3])
+            MODE_STATE["浴室"](False)
+            # 被监禁时照样命中（与监禁差分、通用混抽）
+            npc.sp_flag.imprisonment = 1
+            hit = hit_cids(behavior, "B")
+            expect = expect_cids(behavior, "B", [PRISON_GROUP[0], gen_paperdoll.GENERAL_GROUP, conscious_group])
+            check(f"{behavior} {conscious_group} 监禁时命中", hit == expect, sorted(hit ^ expect)[:3])
+            npc.sp_flag.imprisonment = 0
+        # 无意识组：任意一种无意识状态下都与该状态的差分同时命中，差分固定权重 UNCONSCIOUS_WEIGHT、部位素质固定权重 TRAIT_WEIGHT；有意识组不出
+        for name, state in VARIANT_STATE.items():
+            set_variant(*state)
+            variant_group = f"{name}({gen_paperdoll.TIER_GROUP_NAME[0]})" if tiered_flag and name in gen_paperdoll.TIERED_VARIANT_BASE else name
+            for part in ("A", "B", "C"):
+                weights = hit_weights(behavior, part)
+                expect = expect_cids(behavior, part, [variant_group, unconscious_group])
+                check(f"{behavior} {unconscious_group} {name} {part}段", set(weights) == expect, sorted(set(weights) ^ expect)[:3])
+                check(f"{behavior} {unconscious_group} {name} {part}段 差分权重", group_weight(behavior, part, variant_group, weights) == {gen_paperdoll.UNCONSCIOUS_WEIGHT}, group_weight(behavior, part, variant_group, weights))
+                check(f"{behavior} {unconscious_group} {name} {part}段 权重", group_weight(behavior, part, unconscious_group, weights) == {gen_paperdoll.TRAIT_WEIGHT}, group_weight(behavior, part, unconscious_group, weights))
+            text = expand(behavior)
+            check(f"{behavior} {unconscious_group} {name} 整段展开", "{" not in text and "}" not in text and len([x for x in text.split("\n") if x]) == 3, repr(text))
+        samples.append((unconscious_group, text))
+        # 没有对应无意识差分的状态（心控）只出部位素质的无意识组
+        set_variant(7, False, "")
+        hit = hit_cids(behavior, "B")
+        expect = expect_cids(behavior, "B", [unconscious_group])
+        check(f"{behavior} {unconscious_group} 心控时只出无意识组", hit == expect, sorted(hit ^ expect)[:3])
+        set_variant(0, False, "")
+        set_trait(trait, False)
+    clear_traits()
+
+
 def expect_cids(behavior, part, group_list):
-    """若干组在某段应命中的cid集合"""
+    """若干组在某段应命中的cid集合（只算该组写了的段：部位素质差分的无意识组没有 B2、C2）"""
     result = set()
     for group in group_list:
         cid_value, _premise = gen_paperdoll.group_cid_premise(group, 0)
         for suffix in SEGMENT_FILES[part]:
+            if suffix not in gen_paperdoll.group_segments(group):
+                continue
             result |= {f"{behavior}_{suffix}{cid_value + i}" for i in range(gen_paperdoll.TEXTS_PER_GROUP)}
     return result
 
@@ -205,6 +327,10 @@ for behavior in behavior_list:
     check(f"{behavior} 有ABC三段", sorted(game_config.config_talk_common_cid_list_by_part.get(behavior, {})) == ["A", "B", "C"])
     samples = []
     set_variant(0, False, "")
+    # 写了部位素质差分的指令：核对五档等其余各组时先关掉全部部位素质，免得测试干员默认的绝壁、玩家默认的普通阴茎混进来
+    trait_flag = gen_paperdoll.has_part_traits(gen_paperdoll.load_spec(behavior))
+    if trait_flag:
+        clear_traits()
     # 写了有意识差分的指令：私下独处时还会命中常规（权重 1，与通用同桶），五档权重不变
     conscious_flag = gen_paperdoll.has_conscious(behavior)
     private_groups = [gen_paperdoll.GENERAL_GROUP] + (["常规"] if conscious_flag else [])
@@ -248,6 +374,11 @@ for behavior in behavior_list:
             check(f"{behavior} {name} 整段展开", "{" not in text and "}" not in text and len([x for x in text.split("\n") if x]) == 3, repr(text))
         samples.append((name, text))
     check_conscious(behavior, conscious_flag, samples)
+    if trait_flag:
+        check_part_traits(behavior, conscious_flag, samples)
+        # 还原测试干员与玩家的默认值，后面的旧指令照旧核对
+        npc.talent[121] = 1
+        player.pl_ability.jj_size = 1
     set_variant(0, False, "")
     set_fall(None)
     if SHOW_SAMPLES:

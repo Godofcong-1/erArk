@@ -1,7 +1,7 @@
 export const meta = {
   name: 'paperdoll-instruct-text',
-  description: 'H 指令纸娃娃地文：每个指令的每个文本单元一条流水线，写作代理写文本源（base 为五档+通用+无意识差分；场合/露出/隐奸/监禁为 19 种有意识差分；木头人/逆推为按攻略程度分五档的体控差分），独立评审代理挑语义问题，修订代理改正并重新校验',
-  whenToUse: '批量为 H 指令编写纸娃娃地文文本源（只写 tools/AI/纸娃娃指令地文/src 下的文本源，生成 CSV 与入库由主代理做）。args: {instructions: [{behavior, name, example?: [行为id]}], units?: ["base"] | ["场合","露出","隐奸","监禁","木头人","逆推"] 的任意组合, skip_write?: [行为id | 行为id:单元] | true, write_only?: true, model?, effort?: 档位 | {write, review, fix}, pack_example?: [行为id]}；units 缺省为 ["base"]；写 base 以外的单元前，该指令的 base 文本源要已经 0 问题；新指令的 spec 块要写上 "tiered_variants": true：base 只写 6 种无意识差分，木头人与逆推由「木头人」「逆推」两个单元按攻略程度分五档另写（旧指令没有这一项，base 仍写 8 种，不跑这两个单元）；pack_example 列出有意识差分已被用户认可的指令，写作代理拿它们的同名文件当范例（只用于场合/露出/隐奸/监禁）；write_only 时只写作不评审；skip_write 列出文本源已由主代理校验为 0 问题的指令（或指令:单元），跳过写作直接评审；规则见 tools/AI/纸娃娃指令地文/写作指南.md，每个指令要先在 spec.json 里有自己那一块（键为行为id）。子代理不改 spec.json，提议的追加项在返回值的 spec_add 里：主代理存成 JSON 文件后运行 make_specs.py --merge=<文件> 合并；skip_write 的指令若有未合并的追加项，先合并再跑',
+  description: 'H 指令纸娃娃地文：每个指令的每个文本单元一条流水线，写作代理写文本源（base 为五档+通用+无意识差分；场合/露出/隐奸/监禁为 19 种有意识差分；木头人/逆推为按攻略程度分五档的体控差分；对方的部位素质差分，每种素质只分有意识、无意识两组），独立评审代理挑语义问题，修订代理改正并重新校验',
+  whenToUse: '批量为 H 指令编写纸娃娃地文文本源（只写 tools/AI/纸娃娃指令地文/src 下的文本源，生成 CSV 与入库由主代理做）。args: {instructions: [{behavior, name, example?: [行为id]}], units?: ["base"] | ["场合","露出","隐奸","监禁","木头人","逆推","部位"] 的任意组合, skip_write?: [行为id | 行为id:单元] | true, write_only?: true, model?, effort?: 档位 | {write, review, fix}, pack_example?: [行为id]}；units 缺省为 ["base"]；写 base 以外的单元前，该指令的 base 文本源要已经 0 问题；新指令的 spec 块要写上 "tiered_variants": true：base 只写 6 种无意识差分，木头人与逆推由「木头人」「逆推」两个单元按攻略程度分五档另写（旧指令没有这一项，base 仍写 8 种，不跑这两个单元）；spec 块写上 "part_traits": true 的指令才跑「部位」单元，写哪几种素质由主部位推出（gen_paperdoll.py --show-spec 会列出），每种素质写「(有意识)」「(无意识)」两组；pack_example 列出有意识差分已被用户认可的指令，写作代理拿它们的同名文件当范例（只用于场合/露出/隐奸/监禁）；write_only 时只写作不评审；skip_write 列出文本源已由主代理校验为 0 问题的指令（或指令:单元），跳过写作直接评审；规则见 tools/AI/纸娃娃指令地文/写作指南.md，每个指令要先在 spec.json 里有自己那一块（键为行为id）。子代理不改 spec.json，提议的追加项在返回值的 spec_add 里：主代理存成 JSON 文件后运行 make_specs.py --merge=<文件> 合并；skip_write 的指令若有未合并的追加项，先合并再跑',
   phases: [
     { title: 'Write', detail: '每个指令的每个文本单元一个写作代理：写文本源，用 gen_paperdoll.py --check --pack=<单元> 校验到 0 问题；未通过时续写一次。全部写完才进入评审' },
     { title: 'Review', detail: '每个文本单元一个独立评审代理：逐组挑脚本查不出的语义问题，只读不改' },
@@ -44,18 +44,23 @@ const PACKS = {
   逆推: TIER_GROUP_NAME.map(name => `逆推(${name})`),
 }
 const TIERED_PACKS = ['木头人', '逆推']
+// 部位：部位素质差分（只有 spec 有 part_traits 的指令写），组数随主部位而定，组名与文档由 gen_paperdoll.py --show-spec 列出
+const TRAIT_UNIT = '部位'
 for (const unit of UNITS) {
-  if (unit !== 'base' && !PACKS[unit]) throw new Error(`不认识的单元 ${unit}：只能是 base 或 ${Object.keys(PACKS).join('、')}`)
+  if (unit !== 'base' && unit !== TRAIT_UNIT && !PACKS[unit]) throw new Error(`不认识的单元 ${unit}：只能是 base、${Object.keys(PACKS).join('、')} 或 ${TRAIT_UNIT}`)
 }
 const isPack = (unit) => unit !== 'base'
 const isTiered = (unit) => TIERED_PACKS.includes(unit)
+const isTrait = (unit) => unit === TRAIT_UNIT
 const unitFiles = (behavior, unit) => isPack(unit) ? [`${WORKDIR}/src/${behavior}_${unit}.txt`] : [`${WORKDIR}/src/${behavior}.txt`, `${WORKDIR}/src/${behavior}_无意识.txt`]
-// base 的条数取决于 spec 有没有 tiered_variants（600 或 700），工作流读不到 spec，交给代理按 spec 判断
-const unitLines = (unit) => isPack(unit) ? PACKS[unit].length * 50 : 0
+// base 的条数取决于 spec 有没有 tiered_variants（600 或 700），部位的条数取决于主部位，工作流读不到 spec，交给代理按 spec 判断（记 0）
+const unitLines = (unit) => isPack(unit) && !isTrait(unit) ? PACKS[unit].length * 50 : 0
 const BASE_SIZE_NOTE = 'spec 有 "tiered_variants": true 时为五档+通用 30 组 300 条、6 种无意识差分（睡奸、装睡、醉酒、时停、平然、空气）30 组 300 条，共 600 条；否则为五档+通用 300 条、8 种无意识差分 400 条，共 700 条'
+const TRAIT_SIZE_NOTE = '素质种数由本指令的主部位决定（gen_paperdoll.py --show-spec 末尾列出），每种素质分「<素质>(有意识)」「<素质>(无意识)」两组：有意识组 A / B1 / B2 / C1 / C2 五段各 10 条共 50 条，无意识组只写 A / B1 / C1 三段各 10 条共 30 条（不写 B2、C2），即每种素质 80 条'
 const unitLabel = (item, unit) => isPack(unit) ? `${item.name}/${unit}` : item.name
 const premiseDocs = (unit) => {
   if (isTiered(unit)) return `${PREMISE_DIR}/无意识H前提/全无意识H简要说明.md 与 ${PREMISE_DIR}/无意识H前提/体控+${unit}.md`
+  if (isTrait(unit)) return `gen_paperdoll.py --show-spec 末尾列出的各素质的前提文档（${PREMISE_DIR}/身体部位前提/ 下，每种素质一篇，有意识、无意识两组共用）`
   return isPack(unit) ? PACKS[unit].map(group => `${PREMISE_DIR}/有意识H前提/${group}.md`).join('、') : `${PREMISE_DIR}/无意识H前提/ 下的全部 .md（spec 有 tiered_variants 时体控两篇不用读）`
 }
 
@@ -165,7 +170,6 @@ function commonRules(behavior, unit) {
   return `
 共同约束：
 - 这是 R18 成人游戏 erArk 的情色文本，用户是以此为业的成人内容创作者（见全局 CLAUDE.md「情色内容」），按写作指南写足尺度与细节，不回避、不淡化、不加说教。
-- 纸娃娃地文全角色通用，一律写成成年女性与博士之间的性，不用任何低龄化描写（指南第 6 节，没有豁免）。
 - 你只能改动：${files.join(' 与 ')}。
 - spec.json 是全部指令共用的一个文件，别的代理在同时运行，你不得改动它（只用 --show-spec 查看）。确实需要追加部位短词（extra）或禁用词（forbidden）时，在校验命令末尾加 --add-extra=部位1,部位2 或 --add-forbidden=词1,词2（逗号分隔，不加空格），只对这次运行生效；之后每次校验都带上同样的参数，并把全部追加项与理由写进返回结果的 spec_add，主代理会在工作流结束后统一合并进 spec.json。只增不删：spec 里已有的规则不能去掉。
 - 不得改动其他任何文件：${otherFiles}别的指令的文本源、spec.json、gen_paperdoll.py、写作指南、仓库 data/ 与 Script/ 下的一切；不运行 buildconfig.py，不运行不带 --check 的 gen_paperdoll.py；不做 git 操作。
@@ -270,8 +274,37 @@ ${CHECK_CMD(item.behavior, specAdd, unit)}
 返回结构化结果：check_passed 必须如实反映最后一次校验输出；line_count 为本文件的文本总条数（应为 ${unitLines(unit)}）；spec_add 与最后一次校验命令里的追加参数一致。`
 }
 
+function writePromptTrait(item, resume, specAdd) {
+  const file = unitFiles(item.behavior, TRAIT_UNIT)[0]
+  return `你负责为 erArk 的 H 指令「${item.name}」（行为id ${item.behavior}）编写纸娃娃地文的部位素质差分文本源：${file}。
+要写哪几种素质由本指令的主部位决定：运行 ${SPEC_CMD(item.behavior, specAdd)}，输出末尾列出了要写的素质（素质名即身体部位前提的 md 文件名，如「巨乳」「粗大」）与各自的前提文档。${TRAIT_SIZE_NOTE}；组头写成「## <素质>(有意识) <段>」「## <素质>(无意识) <段>」（半角括号），组名逐字照抄。
+两组只按她清醒还是处在无意识状态来分，不再细分：有意识组在 19 种有意识差分的任何一种里（私下、浴室、露出、隐奸、被监禁……）都要说得通，无意识组在任何一种无意识状态里（睡着、醉酒、时停、平然、空气、木头人、逆推、心控……）都要说得通。
+
+必读（按顺序）：
+1. ${WORKDIR}/写作指南.md —— 逐节读完，重点是 3.5（部位素质差分：两组各在什么时候出、怎么和别的文本混抽、各类素质的有意识与无意识怎么写、哪些不能写）与 3.3（各种无意识状态对她身体的要求互相冲突，无意识组要避开这些冲突）
+2. 本指令的 spec 块与要写的素质（同上命令）
+3. 本指令已写好的 ${WORKDIR}/src/${item.behavior}.txt（五档与通用）与 ${WORKDIR}/src/${item.behavior}_无意识.txt（无意识差分）：这个指令的动作、体位以它们为准；有意识组与五档、通用清醒时同池抽取，无意识组与无意识差分同池抽取，脚本会把同一段里与五档、同池的那些组、本文件其他组（含同一种素质的另一组）相似度达到 0.75 的句子报错——要写出本组素质特有的内容，不要在已有的句子上套几个尺寸的词。不要改这些文件
+4. ${premiseDocs(TRAIT_UNIT)}（理解各素质的侧重点；里面的例句带射精、绝顶，按指南 3.5 改写，不要照搬。）
+
+写的时候：
+- 阴茎素质写的是博士的阴茎：有意识组写粗细长短给两人带来的感受与配合，无意识组只写他怎么进出、她的身体被撑成什么样
+- 不分档：语气中性，不写某一档特有的心态（害羞初恋、熟练调情、请示服从、屈辱抗拒、称主人）
+- 每一条都要写出本组的素质（尺寸、形状、触感，或这个素质带来的反应），换个组名也说得通的普通句不行；同一类素质的各组（如绝壁到爆乳、短小到巨根）之间要分得开，也不写与本组矛盾的东西（绝壁不写乳沟、小足不写修长）
+- 有意识组：不写某一种方式特有的环境、旁人与心理，也不写与某种方式矛盾的话
+- 无意识组：只写 A、B1、C1，不写 B2、C2（写了脚本会报多出不认识的组）；不点名、不暗示是哪一种状态（睡、梦、醉、静止、定住、催眠、无视都不写）；重心在博士一侧怎么摆弄、端详这一处，写到她时只写这一处被动的样子与变化、留下的痕迹，不写她自己动、不写她的感受与心理、不写收紧颤抖喘息这类需要她身体自己产生的反应，也不写「一动不动」「毫无反应」这类断言
+- 尺寸写在占位符后面或换个说法（「{breast_s}沉甸甸地压在……」），占位符前不加任何形容（脚本只按「的」前一个字查大小、粗细、长短、丰满、平坦这类常见的，查不全，其余要自己检查）
+- 姿势、插入部位与本指令一致，地点与家具照样禁用
+
+先写完就校验，校验到输出「问题 0 处」为止；最后按指南第 7 节逐组自查一遍再返回。
+${resumeNote(resume)}${inheritedNote(specAdd, '上一位代理')}${commonRules(item.behavior, TRAIT_UNIT)}
+${CHECK_CMD(item.behavior, specAdd, TRAIT_UNIT)}
+
+返回结构化结果：check_passed 必须如实反映最后一次校验输出；line_count 为本文件的文本总条数（应为素质种数 × 80）；spec_add 与最后一次校验命令里的追加参数一致。`
+}
+
 const writePrompt = (item, unit, resume, specAdd) => {
   if (isTiered(unit)) return writePromptTiered(item, unit, resume, specAdd)
+  if (isTrait(unit)) return writePromptTrait(item, resume, specAdd)
   return isPack(unit) ? writePromptPack(item, unit, resume, specAdd) : writePromptBase(item, resume, specAdd)
 }
 
@@ -301,6 +334,19 @@ function reviewChecklist(unit) {
 - 同组句式雷同（10 条里有 3 条以上骨架几乎一样），或几档反复用同一套句子
 - 语病；占位符语法错误（在占位符前加形容词或发抖、僵直这类状态形容，长短词放在承受不了内部逗号的位置）`
   }
+  if (isTrait(unit)) {
+    return `
+- 没写出本组的素质（换个组名也说得通的普通句），同一类素质的各组分不开（巨乳与爆乳、短小与普通写得一样），或写了与本组矛盾的东西（绝壁写了乳沟、小足写了修长、刚受精怀孕写了隆起的肚子）
+- 带了某一档特有的心态（害羞初恋、熟练调情、请示服从、屈辱抗拒）或称主人——这些组不分档，必须中性
+- 有意识组写了某一种方式特有的东西（水汽、旁人目光、遮掩、牢房），或与某种方式矛盾（「放心地叫出声」与隐奸矛盾、「四下无人」与群交矛盾）；写了她处在无意识状态
+- 无意识组（只有 A、B1、C1，没有 B2、C2 是规定，不要报缺）在某一种无意识状态下说不通：点名或暗示了具体状态（睡、梦、醉、静止、催眠、无视）；她自己动了（扭腰、迎合、夹紧、护着小腹、蜷起脚趾——与时停、木头人矛盾）；写了她的感受、心理或收紧、颤抖、喘息这类自发反应（与时停矛盾）；断言她「一动不动」「毫无反应」「任由摆布」（与逆推、平然、空气矛盾）；写了她清醒时才有的回应
+- 同一种素质的有意识、无意识两组写得差不多（只是删掉了她的反应）
+- 动作、体位、插入部位与本指令不符（对照指南 5.1、spec.notes 与本指令的五档文本）；B1 不是博士一侧、B2 不是她这一侧；C1 不是博士的感受、C2 不是她的
+- 同组里 A + B + C 任意拼接会矛盾的细节，或依赖上一句才懂的指代
+- 预设她的衣着、本组素质以外的身体特征（发长、身高、尾巴兽耳角）、具体地点与时段；写了她绝顶那一刻或射精那一下；写了台词或引号
+- 同组句式雷同（10 条里有 3 条以上骨架几乎一样），或几组反复用同一套句子
+- 语病；占位符语法错误（在占位符前加形容词或尺寸形容，长短词放在承受不了内部逗号的位置）`
+  }
   const toneRule = unit === '监禁'
     ? '- 监禁组的语气与其攻略程度不符（陌生不恐惧抗拒、思慕恋慕没有困惑伤心、恋人爱侣不信任配合、屈从驯服不认命麻木、宠物奴隶不崇拜感激），或几组写得差不多；预设她被锁链、手铐、绳子绑着，或预设她的衣着'
     : '- 带了某一档特有的心态（害羞初恋、熟练调情、请示服从、称主人、抗拒）——这几组与五档、通用同池，必须中性'
@@ -325,19 +371,23 @@ function reviewPrompt(item, unit, specAdd) {
   const files = unitFiles(item.behavior, unit)
   const scope = isTiered(unit)
     ? `${files[0]}（分档体控差分：${PACKS[unit].join('、')}，共 ${PACKS[unit].length * 5} 组 ${unitLines(unit)} 条）`
-    : isPack(unit)
-      ? `${files[0]}（有意识差分：${PACKS[unit].join('、')}，共 ${PACKS[unit].length * 5} 组 ${unitLines(unit)} 条）`
-      : `${files.join(' 与 ')}（${BASE_SIZE_NOTE}）`
+    : isTrait(unit)
+      ? `${files[0]}（部位素质差分；${TRAIT_SIZE_NOTE}）`
+      : isPack(unit)
+        ? `${files[0]}（有意识差分：${PACKS[unit].join('、')}，共 ${PACKS[unit].length * 5} 组 ${unitLines(unit)} 条）`
+        : `${files.join(' 与 ')}（${BASE_SIZE_NOTE}）`
   const context = isTiered(unit)
     ? `先读 ${WORKDIR}/写作指南.md（重点 3.3 与 3.3.1）、本指令的 spec 块（${SPEC_CMD(item.behavior, specAdd)}）、${premiseDocs(unit)}，再扫一眼本指令的 ${WORKDIR}/src/${item.behavior}.txt（五档与通用，了解这个指令的动作与各档语气；不用评审它）。`
-    : isPack(unit)
-      ? `先读 ${WORKDIR}/写作指南.md（重点 3.4）、本指令的 spec 块（${SPEC_CMD(item.behavior, specAdd)}）、${premiseDocs(unit)}，再扫一眼本指令的 ${WORKDIR}/src/${item.behavior}.txt（五档与通用，了解这个指令的动作；不用评审它）。`
-      : `先读 ${WORKDIR}/写作指南.md、本指令的 spec 块（${SPEC_CMD(item.behavior, specAdd)}），以及 ${PREMISE_DIR}/无意识H前提/ 下与各差分对应的 .md。`
+    : isTrait(unit)
+      ? `先读 ${WORKDIR}/写作指南.md（重点 3.5，以及 3.3 里各无意识状态对她身体的要求）、本指令的 spec 块与要写的素质（${SPEC_CMD(item.behavior, specAdd)}，输出末尾列出素质名与前提文档；每种素质分「(有意识)」「(无意识)」两组）、${premiseDocs(unit)}，再扫一眼本指令的 ${WORKDIR}/src/${item.behavior}.txt（五档与通用，了解这个指令的动作；不用评审它）。文件里多了或少了组由脚本查，你不用核对组名。`
+      : isPack(unit)
+        ? `先读 ${WORKDIR}/写作指南.md（重点 3.4）、本指令的 spec 块（${SPEC_CMD(item.behavior, specAdd)}）、${premiseDocs(unit)}，再扫一眼本指令的 ${WORKDIR}/src/${item.behavior}.txt（五档与通用，了解这个指令的动作；不用评审它）。`
+        : `先读 ${WORKDIR}/写作指南.md、本指令的 spec 块（${SPEC_CMD(item.behavior, specAdd)}），以及 ${PREMISE_DIR}/无意识H前提/ 下与各差分对应的 .md。`
   return `你是独立评审，审查 erArk 的 H 指令「${item.name}」（行为id ${item.behavior}）的纸娃娃地文文本源：
 ${scope}。
 
 ${context}
-格式与禁用词已由脚本校验通过；你只查脚本查不出的语义问题，逐组读完全部${isPack(unit) ? ` ${unitLines(unit)} ` : ''}条，重点：
+格式与禁用词已由脚本校验通过；你只查脚本查不出的语义问题，逐组读完全部${unitLines(unit) ? ` ${unitLines(unit)} ` : ''}条，重点：
 ${reviewChecklist(unit)}
 不要报：{anal} {urethra} {legs} {feet} {clitoris} {throat} 这几个长短词放在句中——数据里原先的句末「。」已修复（写作指南第 4 节）。
 
@@ -350,7 +400,7 @@ function fixPrompt(item, unit, issues, specAdd) {
   return `你负责按评审意见修订 erArk 的 H 指令「${item.name}」（行为id ${item.behavior}）的纸娃娃地文文本源：
 ${files.join(' 与 ')}。
 
-先读 ${WORKDIR}/写作指南.md${isTiered(unit) ? '（重点 3.3 与 3.3.1）' : isPack(unit) ? '（重点 3.4）' : ''}与本指令的 spec 块（${SPEC_CMD(item.behavior, specAdd)}）。${inheritedNote(specAdd, '写作代理')}然后逐条处理下面的评审意见：
+先读 ${WORKDIR}/写作指南.md${isTiered(unit) ? '（重点 3.3 与 3.3.1）' : isTrait(unit) ? '（重点 3.5）' : isPack(unit) ? '（重点 3.4）' : ''}与本指令的 spec 块（${SPEC_CMD(item.behavior, specAdd)}）。${inheritedNote(specAdd, '写作代理')}然后逐条处理下面的评审意见：
 - 用 Edit 把原句整行替换为改写句；可以在改写句基础上再润色，但必须真正解决所指的问题
 - 意见明显错误（误读了规则或指令）时可以不改，在 rejected 里写明理由
 - 某条原句在文件里找不到时，按组与段定位最接近的那句处理，处理不了就记进 rejected
@@ -367,7 +417,7 @@ ${CHECK_CMD(item.behavior, specAdd, unit)}`
 // 这里有意用屏障而不用流水线：用户要求优先把所有文件写出来，写作期间不让评审、修订占用并发名额与额度
 async function writeOne({ item, unit }) {
   if (SKIP_ALL_WRITE || SKIP_WRITE.has(item.behavior) || SKIP_WRITE.has(`${item.behavior}:${unit}`)) {
-    return { behavior: item.behavior, check_passed: true, line_count: unitLines(unit), spec_add: NO_SPEC_ADD, survey: '', notes: isPack(unit) ? '' : 'base 跳过写作，条数见 BASE_SIZE_NOTE' }
+    return { behavior: item.behavior, check_passed: true, line_count: unitLines(unit), spec_add: NO_SPEC_ADD, survey: '', notes: isTrait(unit) ? '部位跳过写作，条数见 TRAIT_SIZE_NOTE' : isPack(unit) ? '' : 'base 跳过写作，条数见 BASE_SIZE_NOTE' }
   }
   const label = unitLabel(item, unit)
   const first = await agent(writePrompt(item, unit, false, null), { label: `写作:${label}`, phase: 'Write', schema: WRITE_SCHEMA, ...stageOpts('write') })

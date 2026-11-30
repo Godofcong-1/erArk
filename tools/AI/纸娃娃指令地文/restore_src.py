@@ -77,16 +77,18 @@ def restore_one(behavior: str) -> str:
             disk_csv[rel_path] = f.read()
         for cid, premise, text in read_csv_rows(path):
             group, index = cid_to_group(cid)
-            # 前提也要对得上，防止 cid 规则变过（五档在写了有意识差分时多两个前提，两种写法都认）
-            if premise not in {g.group_cid_premise(group, index, flag)[1] for flag in (False, True)}:
+            # 前提也要对得上，防止 cid 规则变过（五档在写了有意识差分时多两个前提、无意识差分在写了部位素质差分时多一个固定权重，各种写法都认）
+            if premise not in {g.group_cid_premise(group, index, flag, trait_flag)[1] for flag in (False, True) for trait_flag in (False, True)}:
                 raise ValueError(f"{behavior} {segment} cid {cid} 前提不符：{premise}")
             groups.setdefault((group, segment), {})[index] = text
     # 在内存里重新拼出 CSV，与磁盘逐字节比对（有有意识差分的组时，五档按加了监禁前提的写法拼）
     conscious_flag = any(group in g.CONSCIOUS_PREMISE for group, _segment in groups)
+    # 有部位素质差分的组时，无意识差分与分档体控差分按加了固定权重的写法拼
+    trait_flag = any(group in g.PART_TRAIT_PREMISE for group, _segment in groups)
     for segment in g.SEGMENT_LIST:
         rows = [(group, i, groups[(group, segment)][i]) for group in g.GROUP_LIST if (group, segment) in groups for i in sorted(groups[(group, segment)])]
         rel_path = f"action_{segment}/{spec['dir']}/{behavior}_{segment}.csv"
-        if g.build_csv(f"action_part_{behavior}_{segment[0]}", rows, conscious_flag) != disk_csv[rel_path]:
+        if g.build_csv(f"action_part_{behavior}_{segment[0]}", rows, conscious_flag, trait_flag) != disk_csv[rel_path]:
             raise ValueError(f"{behavior} {segment} 往返不一致")
     # 按文件拆开：五档与通用一份，无意识差分一份，其余文件组（如有）各一份
     for file_suffix, group_list in g.FILE_GROUPS.items():
@@ -98,7 +100,8 @@ def restore_one(behavior: str) -> str:
             continue
         out = []
         for group in present:
-            for segment in g.SEGMENT_LIST:
+            # 只写这一组有的段（部位素质差分的无意识组没有 B2、C2）
+            for segment in g.group_segments(group):
                 out.append(f"## {group} {segment}")
                 texts = groups.get((group, segment), {})
                 out += [texts[i] for i in sorted(texts)]

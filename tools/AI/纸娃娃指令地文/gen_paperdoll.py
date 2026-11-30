@@ -5,8 +5,9 @@
     .conda\\python.exe tools/AI/纸娃娃指令地文/gen_paperdoll.py . <行为id>... [--check]
     --check  只校验文本源，不写 CSV（子代理写作时只用这个）
     --all    处理 spec.json 里全部已写好文本源的行为
-    --show-spec  只打印所列行为的 spec 块（不读整份 spec.json，省得把全部指令的规则都读进上下文）
-    --pack=base|场合|露出|隐奸|监禁|木头人|逆推
+    --show-spec  只打印所列行为的 spec 块（不读整份 spec.json，省得把全部指令的规则都读进上下文）；
+             spec 的 part_traits 为 true 时另列出本指令要写的部位素质差分组与各组的前提文档
+    --pack=base|场合|露出|隐奸|监禁|木头人|逆推|部位
              配合 --check 与单个行为id：只校验这一个文本单元（base 为五档与通用、无意识差分两个文件；
              其余为一个差分文件，另读五档与通用作比较），各单元由不同的写作代理同时写，各自只查自己那份
     --add-extra=部位1,部位2 / --add-forbidden=词1,词2
@@ -22,19 +23,25 @@
                               有意识差分（19 种，组名即有意识H前提的 md 文件名，见 FILE_GROUPS）；四个文件要么都有、要么都没有
     src/<行为id>_木头人.txt / _逆推.txt
                               spec 的 tiered_variants 为 true 时：木头人与逆推按攻略程度分五档，`## 木头人(未陷落) A` ... `## 逆推(宠物或奴隶) C2`
+    src/<行为id>_部位.txt     spec 的 part_traits 为 true 时：部位素质差分，只写与本指令主部位相关的那几类素质（见 PART_TRAIT_CATEGORY_RULE），
+                              每种素质分有意识、无意识两组，组名为身体部位前提的 md 文件名加「(有意识)」「(无意识)」，
+                              如 `## 巨乳(有意识) A`、`## 粗大(无意识) C1`；无意识组只写 A、B1、C1 三段
     每组 10 行，一行一条；空行忽略
 输出:
     data/talk_common/action_<段>/<spec.dir>/<行为id>_<段>.csv；类型名 action_part_<行为id>_<A|B|C>（B1/B2 同属 B，C1/C2 同属 C）
 cid（游戏会在前面拼上文件名，B1 与 B2 不冲突）:
     五档 1000 + 档*100 + 序号；通用 1500 + 序号；无意识差分 2000 + 差分序号*100 + 序号；有意识差分 3000 + 差分序号*100 + 序号；
-    分档体控差分 5000 + 组序号*100 + 序号（木头人五档在前、逆推五档在后）
+    分档体控差分 5000 + 组序号*100 + 序号（木头人五档在前、逆推五档在后）；部位素质差分 6000 + 组序号*100 + 序号（PART_TRAIT_LIST 的顺序：每种素质有意识在前、无意识在后）
 前提:
     五档 = 档前提 & t_unconscious_flag_0；通用 = t_unconscious_flag_0；无意识差分 = 各自前提；有意识差分见 CONSCIOUS_PREMISE；
-    分档体控差分 = 木头人或逆推的前提 & 档前提
+    分档体控差分 = 木头人或逆推的前提 & 档前提；
+    部位素质差分 = 素质前提 & (有意识 t_unconscious_flag_0 | 无意识 t_unconscious_flag) & 固定权重 TRAIT_WEIGHT
     t_unconscious_flag_0（对方没有任何无意识状态）让清醒文本与各无意识差分互斥：平然状态下普通文本本来也能通过无意识判定，不加会混着抽
     写了有意识差分的指令，五档再加 t_imprisonment_0 与固定权重（原权重不变）：被监禁时由监禁差分替换五档
+    写了部位素质差分的指令，无意识差分与分档体控差分再加固定权重 UNCONSCIOUS_WEIGHT：与部位素质的无意识组混抽时比例不失衡
 权重（纸娃娃按「每个通过的前提记 1」求和，先按权重值抽桶、再桶内等概率）:
-    五档 2～3，通用 1；常规固定 1（与通用同桶）；其余 13 种方式固定 4；监禁与对应档相同
+    五档 2～3，通用 1；常规固定 1（与通用同桶）；其余 13 种方式固定 4；监禁与对应档相同；
+    部位素质差分固定 1：有意识组与通用、常规同桶，无意识组单独一桶，对上固定权重 4 的无意识差分
 """
 import json
 import os
@@ -150,7 +157,62 @@ TIER_GROUP_NAME = ["未陷落", "思慕或恋慕", "恋人或爱侣", "屈从或
 TIERED_VARIANT_BASE = ["木头人", "逆推"]
 TIERED_VARIANT_PREMISE = {f"{variant}({TIER_GROUP_NAME[tier]})": f"{VARIANT_PREMISE[variant]}&{TIER_PREMISE[tier]}" for variant in TIERED_VARIANT_BASE for tier in range(5)}
 TIERED_VARIANT_LIST = list(TIERED_VARIANT_PREMISE)
-GROUP_LIST = list(range(5)) + [GENERAL_GROUP] + VARIANT_LIST + CONSCIOUS_LIST + TIERED_VARIANT_LIST
+# 部位素质差分（.github/skills/text_generation_for_instruction_code_generation/身体部位前提，组名即 md 文件名）：
+#   spec 的 part_traits 为 true 的指令才写，只写与本指令主部位相关的那几类（PART_TRAIT_CATEGORY_RULE），文件为 _部位.txt；
+#   每种素质只分有意识、无意识两组（TRAIT_MIND_PREMISE），不再细分是哪一种有意识方式或哪一种无意识状态：
+#   有意识组（她清醒，含被监禁）固定权重 1：与通用、常规同桶（按条数摊）；私下 H 时命中一种素质约 8%～11%，两种约 12%～17%，
+#     三种（如再带泌乳）约 15%～20%（较低的是思慕或恋慕档，五档权重为 3；较高的是未陷落、恋人或爱侣档，五档权重为 2）
+#   无意识组（任意一种无意识状态）固定权重 1，单独一桶；此时无意识差分与分档体控差分固定权重 UNCONSCIOUS_WEIGHT，
+#     命中的部位素质合计约占 1/5，几种素质平分。没有对应无意识差分的状态（心控、其他体控方式）只出部位素质的无意识组
+#   身体类与阴茎类素质往往同时命中
+# 素质分类 -> {组名: 素质前提}；分类的顺序即 cid 的顺序，不要调换（调换会让已生成的 CSV 对不上）
+PART_TRAIT_CATEGORY = {
+    "臀部": {"小臀": "CVP_A2_T|126_E_1", "普臀": "CVP_A2_T|127_E_1", "巨臀": "CVP_A2_T|128_E_1"},
+    "腿部": {"细腿": "CVP_A2_T|129_E_1", "肉腿": "CVP_A2_T|130_E_1"},
+    "胸部": {
+        "绝壁": "CVP_A2_T|121_E_1",
+        "贫乳": "CVP_A2_T|122_E_1",
+        "普乳": "CVP_A2_T|123_E_1",
+        "巨乳": "CVP_A2_T|124_E_1",
+        "爆乳": "CVP_A2_T|125_E_1",
+        "泌乳": "CVP_A2_T|27_E_1",
+    },
+    "子宫": {"未初潮": "CVP_A2_T|6_E_1", "刚受精怀孕": "CVP_A2_T|20_E_1", "妊娠中期": "CVP_A2_T|21_E_1", "育儿期": "CVP_A2_T|24_E_1"},
+    "足部": {"小足": "CVP_A2_T|131_E_1", "长足": "CVP_A2_T|132_E_1"},
+    # 阴茎素质是博士自己的阴茎大小（纸娃娃的前提固定按玩家求值）
+    "阴茎": {"短小": "jj_0", "普通": "jj_1", "粗大": "jj_2", "巨根": "jj_3"},
+}
+# 各类素质与哪些指令相关：只看 spec 的主部位（main）；阴茎素质给全部要写阴茎的指令（penis_required 缺省为 true）
+PART_TRAIT_CATEGORY_RULE = {
+    "臀部": lambda spec: "anal" in spec.get("main", []),
+    "腿部": lambda spec: "legs" in spec.get("main", []),
+    "胸部": lambda spec: "breast" in spec.get("main", []),
+    "子宫": lambda spec: "womb" in spec.get("main", []),
+    "足部": lambda spec: "feet" in spec.get("main", []),
+    "阴茎": lambda spec: bool(spec.get("penis_required", True)),
+}
+# 各类素质的前提文档所在目录（相对 .github/skills/text_generation_for_instruction_code_generation/身体部位前提）
+PART_TRAIT_DOC_DIR = {"臀部": "肛肠部位前提", "腿部": "腿部部位前提", "胸部": "胸部部位前提", "子宫": "子宫部位前提", "足部": "足部部位前提", "阴茎": "阴茎部位前提"}
+assert list(PART_TRAIT_CATEGORY) == list(PART_TRAIT_CATEGORY_RULE) == list(PART_TRAIT_DOC_DIR)
+TRAIT_WEIGHT = 1
+# 写了部位素质差分的指令，无意识差分与分档体控差分的固定权重（与有意识的 13 种方式同为 4）
+UNCONSCIOUS_WEIGHT = 4
+# 部位素质差分的两种意识状态 -> 前提；组名为「素质(有意识)」「素质(无意识)」
+TRAIT_MIND_PREMISE = {"有意识": CONSCIOUS_ONLY, "无意识": "t_unconscious_flag"}
+# 组名 -> (素质, 意识状态)；每种素质有意识在前、无意识在后（即 cid 的顺序）
+PART_TRAIT_GROUP = {f"{trait}({mind})": (trait, mind) for traits in PART_TRAIT_CATEGORY.values() for trait in traits for mind in TRAIT_MIND_PREMISE}
+PART_TRAIT_PREMISE = {
+    group: f"{PART_TRAIT_CATEGORY[category][trait]}&{TRAIT_MIND_PREMISE[mind]}&{fixed_weight(TRAIT_WEIGHT)}"
+    for group, (trait, mind) in PART_TRAIT_GROUP.items()
+    for category in PART_TRAIT_CATEGORY
+    if trait in PART_TRAIT_CATEGORY[category]
+}
+PART_TRAIT_LIST = list(PART_TRAIT_PREMISE)
+assert PART_TRAIT_LIST == list(PART_TRAIT_GROUP)
+TRAIT_CONSCIOUS_GROUPS = {group for group, (_trait, mind) in PART_TRAIT_GROUP.items() if mind == "有意识"}
+GROUP_LIST = list(range(5)) + [GENERAL_GROUP] + VARIANT_LIST + CONSCIOUS_LIST + TIERED_VARIANT_LIST + PART_TRAIT_LIST
+# 组名全局唯一（文本源的组头只写组名，restore_src 也按组名拆文件）
+assert len(set(GROUP_LIST)) == len(GROUP_LIST)
 # 文本源文件名后缀 -> 该文件里的组（restore_src.py 按它把 CSV 拆回各个文本源）
 #   有意识差分按主题拆成四个文件（各由一位写作代理负责），四个文件要么都有、要么都没有
 FILE_GROUPS = {
@@ -163,16 +225,41 @@ FILE_GROUPS = {
     # 分五档的体控差分，每种一个文件（两个文件要么都有、要么都没有）
     "_木头人": [group for group in TIERED_VARIANT_LIST if group.startswith("木头人(")],
     "_逆推": [group for group in TIERED_VARIANT_LIST if group.startswith("逆推(")],
+    # 部位素质差分：全部素质都登记在这里（restore_src 按它拆文件），每个指令实际要写哪几组见 part_trait_groups
+    "_部位": PART_TRAIT_LIST,
 }
 BASE_SUFFIXES = ["", "_无意识"]
 CONSCIOUS_SUFFIXES = ["_场合", "_露出", "_隐奸", "_监禁"]
 TIERED_SUFFIXES = ["_木头人", "_逆推"]
+TRAIT_SUFFIXES = ["_部位"]
+# 部位素质差分命中时可能同池的其他差分：有意识组与常规、各种方式、监禁五组（被监禁时照样出）同池；
+#   无意识组与各无意识差分、分档体控差分同池
+TRAIT_POOL_SUFFIXES = ["_场合", "_露出", "_隐奸", "_监禁"]
+TRAIT_POOL_CONSCIOUS = [group for suffix in TRAIT_POOL_SUFFIXES for group in FILE_GROUPS[suffix]]
+TRAIT_POOL_UNCONSCIOUS_SUFFIXES = ["_无意识", "_木头人", "_逆推"]
+TRAIT_POOL_UNCONSCIOUS = [group for suffix in TRAIT_POOL_UNCONSCIOUS_SUFFIXES for group in FILE_GROUPS[suffix]]
 assert sorted(group for suffix in CONSCIOUS_SUFFIXES for group in FILE_GROUPS[suffix]) == sorted(CONSCIOUS_LIST)
 assert sorted(group for suffix in TIERED_SUFFIXES for group in FILE_GROUPS[suffix]) == sorted(TIERED_VARIANT_LIST)
 # 可以称「主人」的组：宠物·奴隶档、监禁(宠物或奴隶)与分档体控差分的宠物或奴隶档
 MASTER_GROUPS = {4, "监禁(宠物或奴隶)", "木头人(宠物或奴隶)", "逆推(宠物或奴隶)"}
 SEGMENT_LIST = ["A", "B1", "B2", "C1", "C2"]
+# 部位素质差分的无意识组只写 A、B1、C1：她一侧在各种无意识状态下的要求互相冲突，不写 B2、C2
+#   （抽 B、C 段时她一侧照样有当时那种无意识差分的 B2、C2 可抽，不会空）
+TRAIT_UNCONSCIOUS_SEGMENTS = ["A", "B1", "C1"]
 TEXTS_PER_GROUP = 10
+
+
+def group_segments(group) -> list:
+    """某组要写的段：部位素质差分的无意识组只有 A、B1、C1，其余组五段都写
+
+    参数:
+        group: 档序号（int）或组名（str）
+    返回:
+        list: 段列表
+    """
+    if group in PART_TRAIT_GROUP and PART_TRAIT_GROUP[group][1] == "无意识":
+        return TRAIT_UNCONSCIOUS_SEGMENTS
+    return SEGMENT_LIST
 LINE_MAX = 90
 
 # 默认禁用词（spec.allow_words 可豁免其中的词，spec.forbidden 可追加）：
@@ -286,9 +373,15 @@ def check_text(text: str, spec: dict, group, segment: str) -> list:
             errors.append(f"禁用词{word}")
     # 有意识差分不许在部位占位符前加形容（短词本身已是「形容词+名词」，叠起来成了「湿热的湿润小嘴」）；
     #   已有的五档与无意识差分里有少量这种写法（约 0.25%）且已被认可，规则只管新写的有意识差分
-    if group in CONSCIOUS_PREMISE or group in TIERED_VARIANT_PREMISE:
-        # 分档体控差分是新写的，另查发抖、僵直、半张这类状态形容（有意识差分已写完的 97 个指令不受影响）
-        pattern = MODIFIER_BEFORE_PART_STRICT if group in TIERED_VARIANT_PREMISE else MODIFIER_BEFORE_PART
+    if group in CONSCIOUS_PREMISE or group in TIERED_VARIANT_PREMISE or group in PART_TRAIT_PREMISE:
+        # 分档体控差分是新写的，另查发抖、僵直、半张这类状态形容（有意识差分已写完的 97 个指令不受影响）；
+        #   部位素质差分再加查大小、粗细、长短这类尺寸形容（「丰满的{breast_s}」：尺寸放到占位符后面写）
+        if group in PART_TRAIT_PREMISE:
+            pattern = MODIFIER_BEFORE_PART_TRAIT
+        elif group in TIERED_VARIANT_PREMISE:
+            pattern = MODIFIER_BEFORE_PART_STRICT
+        else:
+            pattern = MODIFIER_BEFORE_PART
         match = pattern.search(text)
         if match:
             errors.append(f"部位占位符前加了修饰语（{match.group(0)}），改成「{{x_s}}被……」「{{x_s}}里……」之类，把形容放到别处")
@@ -299,7 +392,14 @@ def check_text(text: str, spec: dict, group, segment: str) -> list:
 MODIFIER_BEFORE_PART = re.compile(r"(湿|热|烫|紧|硬|软|滑|嫩|肿|敞|撑开|撑满|透|胀|绷|红|惊)的\{(?!Name\}|TargetName\})[a-z_]+\}")
 # 分档体控差分另查的状态形容（发抖的{hands_s}、僵直的{mouth_s}、半张的{mouth_s}、低垂的{face_s}、陶醉的{face_s} 等）
 MODIFIER_BEFORE_PART_STRICT = re.compile(r"(湿|热|烫|紧|硬|软|滑|嫩|肿|敞|撑开|撑满|透|胀|绷|红|惊|抖|颤|僵|直|垂|张|拒|醉|闭|白)的\{(?!Name\}|TargetName\})[a-z_]+\}")
-
+# 部位素质差分另查的尺寸形容（丰满的{breast_s}、小巧的{feet_s}、粗大的{penis_s}、隆起的{womb}、平坦的{breast}、
+#   沉甸甸的{breast_s}、高耸的{breast}、雪团般的{breast_s}、傲人的{breast} 等）；只看「的」前面一个字，查不全，其余靠自查与评审
+#   「X人的」不按单字查（会误伤「两人的」），只查傲人、骇人、惊人三个词
+MODIFIER_BEFORE_PART_TRAIT = re.compile(
+    r"(湿|热|烫|紧|硬|软|滑|嫩|肿|敞|撑开|撑满|透|胀|绷|红|惊|抖|颤|僵|直|垂|张|拒|醉|闭|白"
+    r"|大|小|巧|丰|满|圆|翘|平|坦|细|粗|长|短|厚|肥|硕|鼓|起|沉|胖|瘦|润|实|挺"
+    r"|甸|耸|隆|壮|腴|皙|珑|伟|狞|般|称|感|盈|致|傲人|骇人|惊人)的\{(?!Name\}|TargetName\})[a-z_]+\}"
+)
 
 # 范例（帽子交）只供学结构与语气，不许照搬句子：去掉占位符后与范例任一句的相似度达到该值即判为照搬
 REFERENCE_BEHAVIOR = "hat_job"
@@ -396,17 +496,65 @@ def has_tiered(spec: dict) -> bool:
     return bool(spec.get("tiered_variants", False))
 
 
-def file_groups(suffix: str, tiered_flag: bool) -> list:
-    """某个文本源应有的组：木头人与逆推分五档时，_无意识 里不再有不分档的这两种
+def has_part_traits(spec: dict) -> bool:
+    """该指令是否写部位素质差分：spec 的 part_traits 为 true 时是（旧指令的 spec 没有这一项）
+
+    参数:
+        spec (dict): 该指令的 spec
+    返回:
+        bool: 是否写部位素质差分
+    """
+    return bool(spec.get("part_traits", False))
+
+
+def part_trait_names(spec: dict) -> list:
+    """该指令要写的部位素质：与主部位相关的各类素质，按 PART_TRAIT_CATEGORY 的顺序
+
+    参数:
+        spec (dict): 该指令的 spec
+    返回:
+        list: 素质名列表（spec 没开 part_traits 时也照规则算，由调用方决定用不用）
+    """
+    return [trait for category, traits in PART_TRAIT_CATEGORY.items() if PART_TRAIT_CATEGORY_RULE[category](spec) for trait in traits]
+
+
+def part_trait_groups(spec: dict) -> list:
+    """该指令要写的部位素质差分组：每种相关素质的有意识、无意识两组，按 PART_TRAIT_LIST 的顺序
+
+    参数:
+        spec (dict): 该指令的 spec
+    返回:
+        list: 组名列表，如 ["巨乳(有意识)", "巨乳(无意识)", ...]
+    """
+    traits = set(part_trait_names(spec))
+    return [group for group, (trait, _mind) in PART_TRAIT_GROUP.items() if trait in traits]
+
+
+def part_trait_docs(spec: dict) -> list:
+    """该指令要写的部位素质及其前提文档，返回 [(素质名, 文档路径)]（路径相对仓库根目录）；每种素质各写有意识、无意识两组
+
+    参数:
+        spec (dict): 该指令的 spec
+    返回:
+        list: [(素质名, 文档路径)]
+    """
+    base_dir = ".github/skills/text_generation_for_instruction_code_generation/身体部位前提"
+    return [(trait, f"{base_dir}/{PART_TRAIT_DOC_DIR[category]}/{trait}.md") for category, traits in PART_TRAIT_CATEGORY.items() if PART_TRAIT_CATEGORY_RULE[category](spec) for trait in traits]
+
+
+def file_groups(suffix: str, spec: dict) -> list:
+    """某个文本源应有的组：木头人与逆推分五档时，_无意识 里不再有不分档的这两种；_部位 只有与本指令主部位相关的素质
 
     参数:
         suffix (str): 文本源后缀
-        tiered_flag (bool): 该指令是否分五档（见 has_tiered）
+        spec (dict): 该指令的 spec（看 tiered_variants 与主部位）
     返回:
         list: 组列表
     """
-    if suffix == "_无意识" and tiered_flag:
+    if suffix == "_无意识" and has_tiered(spec):
         return [group for group in FILE_GROUPS[suffix] if group not in TIERED_VARIANT_BASE]
+    if suffix in TRAIT_SUFFIXES:
+        return part_trait_groups(spec)
     return FILE_GROUPS[suffix]
 
 
@@ -416,7 +564,8 @@ def load_behavior(behavior: str, pack: str = "") -> tuple:
     参数:
         behavior (str): 行为id
         pack (str): 只校验一个文本单元：base（五档与通用、无意识差分两个文件）、
-            有意识差分的一个文件（场合 / 露出 / 隐奸 / 监禁）或分五档的体控差分的一个文件（木头人 / 逆推）；为空时校验全部文本源。
+            有意识差分的一个文件（场合 / 露出 / 隐奸 / 监禁）、分五档的体控差分的一个文件（木头人 / 逆推）
+            或部位素质差分（部位）；为空时校验全部文本源。
             各单元由不同的写作代理同时写，各自只查自己那一份，免得被别人还没写完的文件报错
     返回:
         tuple: (spec, groups, errors, conscious_flag)；groups 含读入的全部组（包括只用来比较的五档与通用）
@@ -426,17 +575,26 @@ def load_behavior(behavior: str, pack: str = "") -> tuple:
     groups = {}
     conscious_flag = has_conscious(behavior)
     tiered_flag = has_tiered(spec)
-    # 要校验的文件；只查某个差分文件时，另外读入五档与通用作比较（有意识差分与它们清醒时同池抽取，分档体控差分与五档按同一套攻略程度分档）
-    #   分五档的指令不带 --pack 校验时，_木头人 与 _逆推 必须都在（旧指令的有意识差分仍按文件是否存在决定查不查）
+    trait_flag = has_part_traits(spec)
+    # 要校验的文件；只查某个差分文件时，另外读入五档与通用作比较（有意识差分、部位素质差分与它们清醒时同池抽取，分档体控差分与五档按同一套攻略程度分档）
+    #   分五档的指令不带 --pack 校验时，_木头人 与 _逆推 必须都在；开了部位素质差分的指令同理必须有 _部位（旧指令的有意识差分仍按文件是否存在决定查不查）
     if pack == "base":
         check_suffixes = list(BASE_SUFFIXES)
     elif pack:
         check_suffixes = ["_" + pack]
     else:
-        check_suffixes = BASE_SUFFIXES + (CONSCIOUS_SUFFIXES if conscious_flag else []) + (TIERED_SUFFIXES if tiered_flag else [])
+        check_suffixes = BASE_SUFFIXES + (CONSCIOUS_SUFFIXES if conscious_flag else []) + (TIERED_SUFFIXES if tiered_flag else []) + (TRAIT_SUFFIXES if trait_flag else [])
     if "_" + pack in TIERED_SUFFIXES and not tiered_flag:
         errors.append((behavior, "spec 没有 \"tiered_variants\": true，这个指令的木头人与逆推不分档，写在 _无意识 里", pack))
+    if "_" + pack in TRAIT_SUFFIXES and not trait_flag:
+        errors.append((behavior, "spec 没有 \"part_traits\": true，这个指令不写部位素质差分", pack))
+    if trait_flag and not part_trait_groups(spec):
+        errors.append((behavior, "spec 开了 \"part_traits\": true，但主部位里没有臀（anal）、腿、胸、子宫、脚，也不要求阴茎，没有可写的部位素质差分", ""))
     load_suffixes = list(dict.fromkeys(check_suffixes + [""]))
+    # 部位素质差分的有意识组与常规、各种方式、监禁的有意识差分同池，无意识组与各无意识差分、分档体控差分同池：
+    #   只查 _部位 时也把已写好的这些文件读进来作比较（缺了不报）
+    if any(suffix in TRAIT_SUFFIXES for suffix in check_suffixes):
+        load_suffixes = list(dict.fromkeys(load_suffixes + TRAIT_POOL_SUFFIXES + TRAIT_POOL_UNCONSCIOUS_SUFFIXES))
     key_suffix = {}
     for suffix in load_suffixes:
         file_name = f"{behavior}{suffix}.txt"
@@ -450,8 +608,8 @@ def load_behavior(behavior: str, pack: str = "") -> tuple:
                 errors.append((behavior, "两个文本源里组重复", key))
             groups[key] = texts
             key_suffix[key] = suffix
-    check_group_list = [group for suffix in check_suffixes for group in file_groups(suffix, tiered_flag)]
-    expect_keys = {(group, segment) for group in check_group_list for segment in SEGMENT_LIST}
+    check_group_list = [group for suffix in check_suffixes for group in file_groups(suffix, spec)]
+    expect_keys = {(group, segment) for group in check_group_list for segment in group_segments(group)}
     checked_keys = {key for key, suffix in key_suffix.items() if suffix in check_suffixes}
     missing = sorted(expect_keys - checked_keys, key=str)
     # 写在错的文件里的组（例如把浴室写进了露出那份）也算不认识
@@ -470,15 +628,27 @@ def load_behavior(behavior: str, pack: str = "") -> tuple:
                 if body:
                     errors.append((behavior, (GENERAL_GROUP, segment), [f"通用句与第 {tier} 档的句子过于相似（{body}），两者清醒时同池抽取，请换一种写法"], text))
         for suffix in check_suffixes:
-            if suffix not in CONSCIOUS_SUFFIXES and suffix not in TIERED_SUFFIXES:
+            if suffix not in CONSCIOUS_SUFFIXES and suffix not in TIERED_SUFFIXES and suffix not in TRAIT_SUFFIXES:
                 continue
             for group in FILE_GROUPS[suffix]:
                 # 有意识差分与五档、通用清醒时同池抽取（监禁替换的是五档，但也不该与五档的句子雷同）
+                # 部位素质差分的有意识组同样与五档、通用、有意识差分同池抽取，不许在五档的句子上套几个尺寸的词；
+                #   无意识组与无意识差分、分档体控差分同池，也不许套用五档的句子
                 # 分档体控差分不与五档同池，但按同一套攻略程度分档，不许在五档的句子上套几个体控的词
-                # 同一个文件里的其他组同理：句子骨架要换着写（分档体控差分的五档之间要写出差别）
+                # 同一个文件里的其他组同理：句子骨架要换着写（分档体控差分的五档之间、同一类素质的各组之间、
+                #   同一种素质的有意识与无意识两组之间要写出差别）
                 sibling_bodies = [(other, strip_placeholders(text)) for other in FILE_GROUPS[suffix] if other != group for text in groups.get((other, segment), [])]
-                compare_bodies = tier_bodies + (general_bodies if suffix in CONSCIOUS_SUFFIXES else []) + sibling_bodies
-                hint = "写出本组的方式特有的内容" if suffix in CONSCIOUS_SUFFIXES else "写出本组的体控状态与这一档特有的心态"
+                general_flag = suffix in CONSCIOUS_SUFFIXES or group in TRAIT_CONSCIOUS_GROUPS
+                compare_bodies = tier_bodies + (general_bodies if general_flag else []) + sibling_bodies
+                if suffix in TRAIT_SUFFIXES:
+                    pool = TRAIT_POOL_CONSCIOUS if group in TRAIT_CONSCIOUS_GROUPS else TRAIT_POOL_UNCONSCIOUS
+                    compare_bodies += [(other, strip_placeholders(text)) for other in pool for text in groups.get((other, segment), [])]
+                if suffix in CONSCIOUS_SUFFIXES:
+                    hint = "写出本组的方式特有的内容"
+                elif suffix in TRAIT_SUFFIXES:
+                    hint = "写出本组的素质特有的内容"
+                else:
+                    hint = "写出本组的体控状态与这一档特有的心态"
                 for text in groups.get((group, segment), []):
                     other, body = similar_body(text, compare_bodies)
                     if body:
@@ -509,7 +679,7 @@ def load_behavior(behavior: str, pack: str = "") -> tuple:
     return spec, groups, errors, conscious_flag
 
 
-def group_cid_premise(group, index: int, conscious_flag: bool = False) -> tuple:
+def group_cid_premise(group, index: int, conscious_flag: bool = False, trait_flag: bool = False) -> tuple:
     """取某组某条的 cid 数值与前提
 
     参数:
@@ -517,6 +687,8 @@ def group_cid_premise(group, index: int, conscious_flag: bool = False) -> tuple:
         index (int): 组内序号
         conscious_flag (bool): 该指令是否写了有意识差分；是时五档加上「对方没被监禁」（被监禁时由监禁差分替换五档），
             并用固定权重保持五档原有的权重
+        trait_flag (bool): 该指令是否写了部位素质差分；是时无意识差分与分档体控差分加上固定权重 UNCONSCIOUS_WEIGHT，
+            与部位素质的无意识组（权重 1）混抽时部位素质合计约占 1/5
     返回:
         tuple: (cid 数值, 前提)
     """
@@ -526,22 +698,26 @@ def group_cid_premise(group, index: int, conscious_flag: bool = False) -> tuple:
         return 1000 + group * 100 + index, f"{TIER_PREMISE[group]}&t_unconscious_flag_0"
     if group == GENERAL_GROUP:
         return 1500 + index, f"t_unconscious_flag_0"
+    # 写了部位素质差分时无意识一侧的差分统一加的固定权重
+    unconscious_weight = f"&{fixed_weight(UNCONSCIOUS_WEIGHT)}" if trait_flag else ""
     if group in VARIANT_PREMISE:
-        return 2000 + VARIANT_LIST.index(group) * 100 + index, f"{VARIANT_PREMISE[group]}"
+        return 2000 + VARIANT_LIST.index(group) * 100 + index, f"{VARIANT_PREMISE[group]}{unconscious_weight}"
     if group in TIERED_VARIANT_PREMISE:
-        return 5000 + TIERED_VARIANT_LIST.index(group) * 100 + index, TIERED_VARIANT_PREMISE[group]
+        return 5000 + TIERED_VARIANT_LIST.index(group) * 100 + index, f"{TIERED_VARIANT_PREMISE[group]}{unconscious_weight}"
+    if group in PART_TRAIT_PREMISE:
+        return 6000 + PART_TRAIT_LIST.index(group) * 100 + index, PART_TRAIT_PREMISE[group]
     return 3000 + CONSCIOUS_LIST.index(group) * 100 + index, CONSCIOUS_PREMISE[group]
 
 
-def build_csv(type_id: str, rows: list, conscious_flag: bool = False) -> str:
-    """拼出整份 CSV 文本；rows 为 [(组, 序号, 文本)]，各组之间空一行；conscious_flag 见 group_cid_premise"""
+def build_csv(type_id: str, rows: list, conscious_flag: bool = False, trait_flag: bool = False) -> str:
+    """拼出整份 CSV 文本；rows 为 [(组, 序号, 文本)]，各组之间空一行；conscious_flag 与 trait_flag 见 group_cid_premise"""
     out = HEADER
     last_group = None
     for group, index, text in rows:
         if group != last_group:
             out += "\r\n"
             last_group = group
-        cid, premise = group_cid_premise(group, index, conscious_flag)
+        cid, premise = group_cid_premise(group, index, conscious_flag, trait_flag)
         out += f"{cid},{type_id},0,{premise},{text}\r\n"
     return out
 
@@ -557,11 +733,17 @@ if __name__ == "__main__":
     # 只看规则：打印所列行为生效的 spec 块（含临时追加项）后退出
     if "--show-spec" in sys.argv:
         for behavior in behavior_list:
-            print(json.dumps({behavior: load_spec(behavior)}, ensure_ascii=False, indent=2))
+            spec = load_spec(behavior)
+            print(json.dumps({behavior: spec}, ensure_ascii=False, indent=2))
+            # 部位素质差分要写哪几组由主部位推出来，spec 里看不到，这里直接列出
+            if has_part_traits(spec):
+                print(f"{behavior} 的部位素质差分（src/{behavior}_部位.txt）要写这 {len(part_trait_names(spec))} 种素质，每种分有意识、无意识两组，共 {len(part_trait_groups(spec))} 组：")
+                for trait, doc in part_trait_docs(spec):
+                    print(f"  {trait}(有意识)、{trait}(无意识)：{doc}")
         sys.exit(0)
     # 只校验某一个文本单元（写作代理用）；不能用来生成 CSV
     pack = next((arg[len("--pack=") :] for arg in sys.argv if arg.startswith("--pack=")), "")
-    pack_list = ["base"] + [suffix[1:] for suffix in CONSCIOUS_SUFFIXES + TIERED_SUFFIXES]
+    pack_list = ["base"] + [suffix[1:] for suffix in CONSCIOUS_SUFFIXES + TIERED_SUFFIXES + TRAIT_SUFFIXES]
     if pack and (pack not in pack_list or not CHECK_ONLY or len(behavior_list) != 1):
         print(f"--pack 只能配合 --check 与单个行为id使用，取值为 {'、'.join(pack_list)}")
         sys.exit(1)
@@ -573,14 +755,14 @@ if __name__ == "__main__":
         if pack == "base":
             counted_groups = FILE_GROUPS[""] + FILE_GROUPS["_无意识"]
         else:
-            counted_groups = FILE_GROUPS["_" + pack] if pack else GROUP_LIST
+            counted_groups = file_groups("_" + pack, spec) if pack else GROUP_LIST
         counts = {segment: sum(len(groups.get((group, segment), [])) for group in counted_groups) for segment in SEGMENT_LIST}
         print(behavior, counts, f"问题 {len(errors)} 处")
         # 先算好全部内容，全部校验通过后再写文件
         for segment in SEGMENT_LIST:
             rows = [(group, i, text) for group in GROUP_LIST for i, text in enumerate(groups.get((group, segment), []))]
             rel_path = f"action_{segment}/{spec['dir']}/{behavior}_{segment}.csv"
-            outputs[rel_path] = build_csv(f"action_part_{behavior}_{segment[0]}", rows, conscious_flag)
+            outputs[rel_path] = build_csv(f"action_part_{behavior}_{segment[0]}", rows, conscious_flag, has_part_traits(spec))
     for error in all_errors[:200]:
         print(error)
     if len(all_errors) > 200:
