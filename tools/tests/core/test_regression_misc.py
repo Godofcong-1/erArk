@@ -1560,4 +1560,23 @@ _editor_drag = [talk_data.text for talk_data in _editor_cache.now_talk_data.valu
 check("开着筛选拖拽：只对调显示出来的 2 和 4 的位置，没显示的 1、3、5、6 留在原位（此前按列表重建数据，没显示的条目全被删掉）",
       _editor_drag == ["口上1", "口上4", "口上3", "口上2", "口上5", "口上6"], _editor_drag)
 
+section("权重达到 100 的地文不被纸娃娃地文替换：博士独自进食、NPC 自己进食时显示兜底地文，不再随机换成「对方吃博士给的食物」的进食纸娃娃地文")
+# 找出进食的兜底地文（data/talk/daily/eat.csv），确认它只在没有交互对象时生效、权重为 999
+eat_fallback_cid_list = [now_cid for now_cid, now_talk in game_config.config_talk.items() if now_talk.behavior_id == "eat" and now_talk.adv_id == 0]
+eat_fallback_premise_list = [game_config.config_talk_premise_data[now_cid] for now_cid in eat_fallback_cid_list]
+check("进食的常规地文只剩一句兜底，前提为「没有交互对象」+ high_999（不再限定博士，NPC 自己进食也由它兜底）",
+      eat_fallback_premise_list == [{"sys_3", "high_999"}], eat_fallback_premise_list)
+check("进食在纸娃娃地文列表中（博士给对方进食时由纸娃娃地文负责）", "eat" in game_config.config_talk_common_cid_list_by_type, None)
+# 纸娃娃地文替换几率开到 100%，权重 999 的兜底地文仍原样显示
+_old_draw_setting_2 = cache.all_system_setting.draw_setting.get(2)
+_old_draw_setting_13 = cache.all_system_setting.draw_setting.get(13)
+cache.all_system_setting.draw_setting[2] = 1
+cache.all_system_setting.draw_setting[13] = 10
+eat_fallback_results = {talk.choice_talk_from_talk_data({999: set(eat_fallback_cid_list)}, "eat")[2] for _ in range(50)}
+check("替换几率 100% 时权重 999 的进食兜底地文从不换成纸娃娃地文（此前地文不论权重都会被换掉）", eat_fallback_results == {None}, eat_fallback_results)
+eat_low_results = {talk.choice_talk_from_talk_data({1: set(eat_fallback_cid_list)}, "eat")[2] for _ in range(50)}
+check("对照：同一句地文权重为 1 时照常换成纸娃娃地文", eat_low_results == {"eat"}, eat_low_results)
+cache.all_system_setting.draw_setting[2] = _old_draw_setting_2
+cache.all_system_setting.draw_setting[13] = _old_draw_setting_13
+
 finish()

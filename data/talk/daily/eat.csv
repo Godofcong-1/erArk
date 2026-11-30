@@ -3,4 +3,4 @@ cid,behavior_id,adv_id,premise,context
 str,str,int,str,str
 0,0,0,0,1
 口上配置数据,,,,
-1,eat,0,sys_0&sys_3&high_999,{Name}食用了{FoodName}
+1,eat,0,sys_3&high_999,{Name}食用了{FoodName}

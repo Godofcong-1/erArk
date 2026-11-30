@@ -242,10 +242,10 @@ def choice_talk_from_talk_data(now_talk_data: dict, behavior_id = "share_blankly
         talk_weight = value_handle.get_rand_value_for_value_region(list(now_talk_data.keys()))
         now_talk_id = random.choice(list(now_talk_data[talk_weight]))
         talk_text = game_config.config_talk[now_talk_id].context
-        unusual_talk_flag = game_config.config_talk[now_talk_id].adv_id
-        # 如果是非特殊口上且是权重低于100的地文，且行为id在通用口上列表中，则按照设置的几率使用纸娃娃地文
+        # 如果选中的文本权重低于100（地文与口上都一样），且行为id在通用口上列表中，则按照设置的几率使用纸娃娃地文
+        # 权重达到100的文本（如带high_999前提、专门兜底纸娃娃地文不适用场合的地文）不会被纸娃娃地文替换
         if (
-            (not unusual_talk_flag or talk_weight < 100) and
+            talk_weight < 100 and
             behavior_id in game_config.config_talk_common_cid_list_by_type and
             cache.all_system_setting.draw_setting[2] == 1
             ):
