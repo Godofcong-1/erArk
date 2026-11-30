@@ -6,9 +6,9 @@
     --check  只校验文本源，不写 CSV（子代理写作时只用这个）
     --all    处理 spec.json 里全部已写好文本源的行为
     --show-spec  只打印所列行为的 spec 块（不读整份 spec.json，省得把全部指令的规则都读进上下文）
-    --pack=场合|露出|隐奸|监禁
-             配合 --check 与单个行为id：只校验这一个有意识差分文件（另读五档与通用作同池比较），
-             四个文件由不同的写作代理同时写，各自只查自己那份
+    --pack=base|场合|露出|隐奸|监禁|木头人|逆推
+             配合 --check 与单个行为id：只校验这一个文本单元（base 为五档与通用、无意识差分两个文件；
+             其余为一个差分文件，另读五档与通用作比较），各单元由不同的写作代理同时写，各自只查自己那份
     --add-extra=部位1,部位2 / --add-forbidden=词1,词2
              只对这一次运行，给所列的单个行为追加部位短词 / 禁用词（只增不删，不写回 spec.json）。
              子代理不改 spec.json，需要追加时用这两个参数校验，并把追加项写进返回结果；
@@ -17,16 +17,20 @@
 文件:
     spec.json                 全部指令的规则，以行为id为键：部位短词、服装占位符、豁免词、额外禁用词，见 写作指南.md
     src/<行为id>.txt          五档与通用：`## 0 A` ... `## 4 C2`、`## 通用 A` ... `## 通用 C2`
-    src/<行为id>_无意识.txt   无意识差分：`## 睡奸 A` ... `## 逆推 C2`
+    src/<行为id>_无意识.txt   无意识差分：`## 睡奸 A` ... `## 逆推 C2`（spec 的 tiered_variants 为 true 时只有前 6 种，到 `## 空气 C2`）
     src/<行为id>_场合.txt / _露出.txt / _隐奸.txt / _监禁.txt
                               有意识差分（19 种，组名即有意识H前提的 md 文件名，见 FILE_GROUPS）；四个文件要么都有、要么都没有
+    src/<行为id>_木头人.txt / _逆推.txt
+                              spec 的 tiered_variants 为 true 时：木头人与逆推按攻略程度分五档，`## 木头人(未陷落) A` ... `## 逆推(宠物或奴隶) C2`
     每组 10 行，一行一条；空行忽略
 输出:
     data/talk_common/action_<段>/<spec.dir>/<行为id>_<段>.csv；类型名 action_part_<行为id>_<A|B|C>（B1/B2 同属 B，C1/C2 同属 C）
 cid（游戏会在前面拼上文件名，B1 与 B2 不冲突）:
-    五档 1000 + 档*100 + 序号；通用 1500 + 序号；无意识差分 2000 + 差分序号*100 + 序号；有意识差分 3000 + 差分序号*100 + 序号
+    五档 1000 + 档*100 + 序号；通用 1500 + 序号；无意识差分 2000 + 差分序号*100 + 序号；有意识差分 3000 + 差分序号*100 + 序号；
+    分档体控差分 5000 + 组序号*100 + 序号（木头人五档在前、逆推五档在后）
 前提:
-    五档 = 档前提 & t_unconscious_flag_0；通用 = t_unconscious_flag_0；无意识差分 = 各自前提；有意识差分见 CONSCIOUS_PREMISE
+    五档 = 档前提 & t_unconscious_flag_0；通用 = t_unconscious_flag_0；无意识差分 = 各自前提；有意识差分见 CONSCIOUS_PREMISE；
+    分档体控差分 = 木头人或逆推的前提 & 档前提
     t_unconscious_flag_0（对方没有任何无意识状态）让清醒文本与各无意识差分互斥：平然状态下普通文本本来也能通过无意识判定，不加会混着抽
     写了有意识差分的指令，五档再加 t_imprisonment_0 与固定权重（原权重不变）：被监禁时由监禁差分替换五档
 权重（纸娃娃按「每个通过的前提记 1」求和，先按权重值抽桶、再桶内等概率）:
@@ -139,7 +143,14 @@ CONSCIOUS_PREMISE = {
     "监禁(宠物或奴隶)": f"t_imprisonment_1&CVP_A2_G_GE_-4&CVP_A2_G_LE_-3&{CONSCIOUS_ONLY}&{fixed_weight(TIER_WEIGHT[4])}",
 }
 CONSCIOUS_LIST = list(CONSCIOUS_PREMISE)
-GROUP_LIST = list(range(5)) + [GENERAL_GROUP] + VARIANT_LIST + CONSCIOUS_LIST
+# 按攻略程度分五档的体控差分（木头人、逆推）：写了 _木头人 / _逆推 两个文本源的指令，这两种无意识差分拆成五档，
+#   前提为原差分前提加上对应档的攻略程度前提，权重照常按前提个数计（体控状态下只有本差分能命中，与别的组不混抽）；
+#   这时 _无意识 文本源里不再写不分档的木头人与逆推
+TIER_GROUP_NAME = ["未陷落", "思慕或恋慕", "恋人或爱侣", "屈从或驯服", "宠物或奴隶"]
+TIERED_VARIANT_BASE = ["木头人", "逆推"]
+TIERED_VARIANT_PREMISE = {f"{variant}({TIER_GROUP_NAME[tier]})": f"{VARIANT_PREMISE[variant]}&{TIER_PREMISE[tier]}" for variant in TIERED_VARIANT_BASE for tier in range(5)}
+TIERED_VARIANT_LIST = list(TIERED_VARIANT_PREMISE)
+GROUP_LIST = list(range(5)) + [GENERAL_GROUP] + VARIANT_LIST + CONSCIOUS_LIST + TIERED_VARIANT_LIST
 # 文本源文件名后缀 -> 该文件里的组（restore_src.py 按它把 CSV 拆回各个文本源）
 #   有意识差分按主题拆成四个文件（各由一位写作代理负责），四个文件要么都有、要么都没有
 FILE_GROUPS = {
@@ -149,12 +160,17 @@ FILE_GROUPS = {
     "_露出": ["群交(低露出)", "群交(高露出)", "无人室内露出", "无人室外露出", "人前露出", "无意识人前露出"],
     "_隐奸": ["双不隐奸", "女隐奸", "男隐奸", "双隐奸"],
     "_监禁": ["监禁(陌生)", "监禁(思慕或恋慕)", "监禁(恋人或爱侣)", "监禁(屈从或驯服)", "监禁(宠物或奴隶)"],
+    # 分五档的体控差分，每种一个文件（两个文件要么都有、要么都没有）
+    "_木头人": [group for group in TIERED_VARIANT_LIST if group.startswith("木头人(")],
+    "_逆推": [group for group in TIERED_VARIANT_LIST if group.startswith("逆推(")],
 }
 BASE_SUFFIXES = ["", "_无意识"]
 CONSCIOUS_SUFFIXES = ["_场合", "_露出", "_隐奸", "_监禁"]
+TIERED_SUFFIXES = ["_木头人", "_逆推"]
 assert sorted(group for suffix in CONSCIOUS_SUFFIXES for group in FILE_GROUPS[suffix]) == sorted(CONSCIOUS_LIST)
-# 可以称「主人」的组：宠物·奴隶档与监禁(宠物或奴隶)
-MASTER_GROUPS = {4, "监禁(宠物或奴隶)"}
+assert sorted(group for suffix in TIERED_SUFFIXES for group in FILE_GROUPS[suffix]) == sorted(TIERED_VARIANT_LIST)
+# 可以称「主人」的组：宠物·奴隶档、监禁(宠物或奴隶)与分档体控差分的宠物或奴隶档
+MASTER_GROUPS = {4, "监禁(宠物或奴隶)", "木头人(宠物或奴隶)", "逆推(宠物或奴隶)"}
 SEGMENT_LIST = ["A", "B1", "B2", "C1", "C2"]
 TEXTS_PER_GROUP = 10
 LINE_MAX = 90
@@ -270,8 +286,10 @@ def check_text(text: str, spec: dict, group, segment: str) -> list:
             errors.append(f"禁用词{word}")
     # 有意识差分不许在部位占位符前加形容（短词本身已是「形容词+名词」，叠起来成了「湿热的湿润小嘴」）；
     #   已有的五档与无意识差分里有少量这种写法（约 0.25%）且已被认可，规则只管新写的有意识差分
-    if group in CONSCIOUS_PREMISE:
-        match = MODIFIER_BEFORE_PART.search(text)
+    if group in CONSCIOUS_PREMISE or group in TIERED_VARIANT_PREMISE:
+        # 分档体控差分是新写的，另查发抖、僵直、半张这类状态形容（有意识差分已写完的 97 个指令不受影响）
+        pattern = MODIFIER_BEFORE_PART_STRICT if group in TIERED_VARIANT_PREMISE else MODIFIER_BEFORE_PART
+        match = pattern.search(text)
         if match:
             errors.append(f"部位占位符前加了修饰语（{match.group(0)}），改成「{{x_s}}被……」「{{x_s}}里……」之类，把形容放到别处")
     return errors
@@ -279,6 +297,8 @@ def check_text(text: str, spec: dict, group, segment: str) -> list:
 
 # 部位占位符前的常见形容（湿热的{mouth_s}、被撑开的{mouth}、紧绷的{vagina_s} 等）
 MODIFIER_BEFORE_PART = re.compile(r"(湿|热|烫|紧|硬|软|滑|嫩|肿|敞|撑开|撑满|透|胀|绷|红|惊)的\{(?!Name\}|TargetName\})[a-z_]+\}")
+# 分档体控差分另查的状态形容（发抖的{hands_s}、僵直的{mouth_s}、半张的{mouth_s}、低垂的{face_s}、陶醉的{face_s} 等）
+MODIFIER_BEFORE_PART_STRICT = re.compile(r"(湿|热|烫|紧|硬|软|滑|嫩|肿|敞|撑开|撑满|透|胀|绷|红|惊|抖|颤|僵|直|垂|张|拒|醉|闭|白)的\{(?!Name\}|TargetName\})[a-z_]+\}")
 
 
 # 范例（帽子交）只供学结构与语气，不许照搬句子：去掉占位符后与范例任一句的相似度达到该值即判为照搬
@@ -364,13 +384,40 @@ def has_conscious(behavior: str) -> bool:
     return any(os.path.exists(os.path.join(SRC_DIR, f"{behavior}{suffix}.txt")) for suffix in CONSCIOUS_SUFFIXES)
 
 
+def has_tiered(spec: dict) -> bool:
+    """该指令的木头人与逆推是否按攻略程度分五档：spec 的 tiered_variants 为 true 时是
+    （旧指令的 spec 没有这一项，仍是不分档的 8 种无意识差分；新指令的 spec 块要写上 "tiered_variants": true）
+
+    参数:
+        spec (dict): 该指令的 spec
+    返回:
+        bool: 是否分五档
+    """
+    return bool(spec.get("tiered_variants", False))
+
+
+def file_groups(suffix: str, tiered_flag: bool) -> list:
+    """某个文本源应有的组：木头人与逆推分五档时，_无意识 里不再有不分档的这两种
+
+    参数:
+        suffix (str): 文本源后缀
+        tiered_flag (bool): 该指令是否分五档（见 has_tiered）
+    返回:
+        list: 组列表
+    """
+    if suffix == "_无意识" and tiered_flag:
+        return [group for group in FILE_GROUPS[suffix] if group not in TIERED_VARIANT_BASE]
+    return FILE_GROUPS[suffix]
+
+
 def load_behavior(behavior: str, pack: str = "") -> tuple:
     """读入并校验某指令的文本源；返回 (spec, {(组, 段): [文本]}, 问题列表, 是否有有意识差分)
 
     参数:
         behavior (str): 行为id
-        pack (str): 只校验这一个有意识差分文件（场合 / 露出 / 隐奸 / 监禁）；为空时校验全部文本源。
-            四个文件由不同的写作代理同时写，各自只查自己那一份，免得被别人还没写完的文件报错
+        pack (str): 只校验一个文本单元：base（五档与通用、无意识差分两个文件）、
+            有意识差分的一个文件（场合 / 露出 / 隐奸 / 监禁）或分五档的体控差分的一个文件（木头人 / 逆推）；为空时校验全部文本源。
+            各单元由不同的写作代理同时写，各自只查自己那一份，免得被别人还没写完的文件报错
     返回:
         tuple: (spec, groups, errors, conscious_flag)；groups 含读入的全部组（包括只用来比较的五档与通用）
     """
@@ -378,11 +425,17 @@ def load_behavior(behavior: str, pack: str = "") -> tuple:
     errors = []
     groups = {}
     conscious_flag = has_conscious(behavior)
-    # 要校验的文件；只查某个有意识差分文件时，另外读入五档与通用作比较（它们与有意识差分清醒时同池抽取）
-    if pack:
+    tiered_flag = has_tiered(spec)
+    # 要校验的文件；只查某个差分文件时，另外读入五档与通用作比较（有意识差分与它们清醒时同池抽取，分档体控差分与五档按同一套攻略程度分档）
+    #   分五档的指令不带 --pack 校验时，_木头人 与 _逆推 必须都在（旧指令的有意识差分仍按文件是否存在决定查不查）
+    if pack == "base":
+        check_suffixes = list(BASE_SUFFIXES)
+    elif pack:
         check_suffixes = ["_" + pack]
     else:
-        check_suffixes = BASE_SUFFIXES + (CONSCIOUS_SUFFIXES if conscious_flag else [])
+        check_suffixes = BASE_SUFFIXES + (CONSCIOUS_SUFFIXES if conscious_flag else []) + (TIERED_SUFFIXES if tiered_flag else [])
+    if "_" + pack in TIERED_SUFFIXES and not tiered_flag:
+        errors.append((behavior, "spec 没有 \"tiered_variants\": true，这个指令的木头人与逆推不分档，写在 _无意识 里", pack))
     load_suffixes = list(dict.fromkeys(check_suffixes + [""]))
     key_suffix = {}
     for suffix in load_suffixes:
@@ -397,7 +450,7 @@ def load_behavior(behavior: str, pack: str = "") -> tuple:
                 errors.append((behavior, "两个文本源里组重复", key))
             groups[key] = texts
             key_suffix[key] = suffix
-    check_group_list = [group for suffix in check_suffixes for group in FILE_GROUPS[suffix]]
+    check_group_list = [group for suffix in check_suffixes for group in file_groups(suffix, tiered_flag)]
     expect_keys = {(group, segment) for group in check_group_list for segment in SEGMENT_LIST}
     checked_keys = {key for key, suffix in key_suffix.items() if suffix in check_suffixes}
     missing = sorted(expect_keys - checked_keys, key=str)
@@ -417,16 +470,19 @@ def load_behavior(behavior: str, pack: str = "") -> tuple:
                 if body:
                     errors.append((behavior, (GENERAL_GROUP, segment), [f"通用句与第 {tier} 档的句子过于相似（{body}），两者清醒时同池抽取，请换一种写法"], text))
         for suffix in check_suffixes:
-            if suffix not in CONSCIOUS_SUFFIXES:
+            if suffix not in CONSCIOUS_SUFFIXES and suffix not in TIERED_SUFFIXES:
                 continue
             for group in FILE_GROUPS[suffix]:
                 # 有意识差分与五档、通用清醒时同池抽取（监禁替换的是五档，但也不该与五档的句子雷同）
-                # 同一个文件里的其他差分组同理：句子骨架要换着写
+                # 分档体控差分不与五档同池，但按同一套攻略程度分档，不许在五档的句子上套几个体控的词
+                # 同一个文件里的其他组同理：句子骨架要换着写（分档体控差分的五档之间要写出差别）
                 sibling_bodies = [(other, strip_placeholders(text)) for other in FILE_GROUPS[suffix] if other != group for text in groups.get((other, segment), [])]
+                compare_bodies = tier_bodies + (general_bodies if suffix in CONSCIOUS_SUFFIXES else []) + sibling_bodies
+                hint = "写出本组的方式特有的内容" if suffix in CONSCIOUS_SUFFIXES else "写出本组的体控状态与这一档特有的心态"
                 for text in groups.get((group, segment), []):
-                    other, body = similar_body(text, tier_bodies + general_bodies + sibling_bodies)
+                    other, body = similar_body(text, compare_bodies)
                     if body:
-                        errors.append((behavior, (group, segment), [f"与{group_name(other)}的句子过于相似（{body}），请换一种写法，写出本组的方式特有的内容"], text))
+                        errors.append((behavior, (group, segment), [f"与{group_name(other)}的句子过于相似（{body}），请换一种写法，{hint}"], text))
     # 只用来比较的组先登记进 seen，被校验的句子与它们完全相同时报重复
     seen = {text for key, texts in groups.items() if key not in checked_keys for text in texts}
     for key, texts in groups.items():
@@ -472,6 +528,8 @@ def group_cid_premise(group, index: int, conscious_flag: bool = False) -> tuple:
         return 1500 + index, f"t_unconscious_flag_0"
     if group in VARIANT_PREMISE:
         return 2000 + VARIANT_LIST.index(group) * 100 + index, f"{VARIANT_PREMISE[group]}"
+    if group in TIERED_VARIANT_PREMISE:
+        return 5000 + TIERED_VARIANT_LIST.index(group) * 100 + index, TIERED_VARIANT_PREMISE[group]
     return 3000 + CONSCIOUS_LIST.index(group) * 100 + index, CONSCIOUS_PREMISE[group]
 
 
@@ -501,17 +559,21 @@ if __name__ == "__main__":
         for behavior in behavior_list:
             print(json.dumps({behavior: load_spec(behavior)}, ensure_ascii=False, indent=2))
         sys.exit(0)
-    # 只校验某一个有意识差分文件（写作代理用）；不能用来生成 CSV
+    # 只校验某一个文本单元（写作代理用）；不能用来生成 CSV
     pack = next((arg[len("--pack=") :] for arg in sys.argv if arg.startswith("--pack=")), "")
-    if pack and ("_" + pack not in CONSCIOUS_SUFFIXES or not CHECK_ONLY or len(behavior_list) != 1):
-        print(f"--pack 只能配合 --check 与单个行为id使用，取值为 {'、'.join(suffix[1:] for suffix in CONSCIOUS_SUFFIXES)}")
+    pack_list = ["base"] + [suffix[1:] for suffix in CONSCIOUS_SUFFIXES + TIERED_SUFFIXES]
+    if pack and (pack not in pack_list or not CHECK_ONLY or len(behavior_list) != 1):
+        print(f"--pack 只能配合 --check 与单个行为id使用，取值为 {'、'.join(pack_list)}")
         sys.exit(1)
     all_errors = []
     outputs = {}
     for behavior in behavior_list:
         spec, groups, errors, conscious_flag = load_behavior(behavior, pack)
         all_errors += errors
-        counted_groups = FILE_GROUPS["_" + pack] if pack else GROUP_LIST
+        if pack == "base":
+            counted_groups = FILE_GROUPS[""] + FILE_GROUPS["_无意识"]
+        else:
+            counted_groups = FILE_GROUPS["_" + pack] if pack else GROUP_LIST
         counts = {segment: sum(len(groups.get((group, segment), [])) for group in counted_groups) for segment in SEGMENT_LIST}
         print(behavior, counts, f"问题 {len(errors)} 处")
         # 先算好全部内容，全部校验通过后再写文件

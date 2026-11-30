@@ -221,8 +221,22 @@ for behavior in behavior_list:
             text = expand(behavior)
             check(f"{behavior} 档{tier} 整段展开", "{" not in text and "}" not in text and len([x for x in text.split("\n") if x]) == 3, repr(text))
         samples.append((TIER_NAME[tier], text))
+    # spec 有 tiered_variants 的指令：木头人与逆推按攻略程度分五档，各档只在对应的攻略程度命中
+    tiered_flag = gen_paperdoll.has_tiered(gen_paperdoll.load_spec(behavior))
     for name, state in VARIANT_STATE.items():
         set_variant(*state)
+        if tiered_flag and name in gen_paperdoll.TIERED_VARIANT_BASE:
+            for talent_id, tier in TIER_CASES:
+                set_fall(talent_id)
+                group = f"{name}({gen_paperdoll.TIER_GROUP_NAME[tier]})"
+                for part in ("A", "B", "C"):
+                    hit = hit_cids(behavior, part)
+                    check(f"{behavior} {group} 素质{talent_id} {part}段", hit == expect_cids(behavior, part, [group]), sorted(hit)[:3])
+                for _ in range(3):
+                    text = expand(behavior)
+                    check(f"{behavior} {group} 整段展开", "{" not in text and "}" not in text and len([x for x in text.split("\n") if x]) == 3, repr(text))
+                samples.append((group, text))
+            continue
         # 未陷落与宠物档各查一次：无意识状态下五档与通用文本都不应混进来
         for talent_id in (None, 213):
             set_fall(talent_id)
