@@ -1,5 +1,5 @@
 # -*- coding: UTF-8 -*-
-"""在无头游戏里核对 H 指令纸娃娃地文：五档 + 通用、各无意识差分各自只命中自己那一组，整段展开无残留占位符
+"""在无头游戏里核对 H 指令纸娃娃地文：五档 + 通用、各无意识差分、各有意识差分各自只在对应状态命中、权重桶符合设计，整段展开无残留占位符
 
 用法（buildconfig 之后，在仓库根目录运行）:
     .conda\\python.exe tools/AI/纸娃娃指令地文/verify_paperdoll.py <行为id>... [--samples]
@@ -12,6 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.getcwd(), "tools", "tests"))
 from headless_base import *  # noqa: F401,F403
+import headless_base  # 下划线开头的场景登记函数不随 * 导入
 from Script.Design import talk
 from Script.System.Education_System import education_constant
 
@@ -53,6 +54,46 @@ VARIANT_STATE = {
     "逆推": (6, False, "active_h"),
 }
 SEGMENT_FILES = {"A": ["A"], "B": ["B1", "B2"], "C": ["C1", "C2"]}
+# 有意识差分里 13 种「方式」的状态（常规与监禁另外处理）：每项为设置函数，参数 on 为 True 时开启、False 时还原
+MODE_STATE = {
+    "对方主动H": lambda on: setattr(npc.h_state, "npc_active_h", on),
+    "爱情旅馆": lambda on: setattr(player.h_state, "h_in_love_hotel", on),
+    "浴室": lambda on: setattr(player.h_state, "h_in_bathroom", on),
+    "群交(低露出)": lambda on: set_group_sex(on, 0),
+    "群交(高露出)": lambda on: set_group_sex(on, 5),
+    "无人室内露出": lambda on: set_exhibitionism(1 if on else 0),
+    "无人室外露出": lambda on: set_exhibitionism(2 if on else 0),
+    "人前露出": lambda on: set_exhibitionism(3 if on else 0),
+    "无意识人前露出": lambda on: set_exhibitionism(4 if on else 0),
+    "双不隐奸": lambda on: set_hidden(1 if on else 0),
+    "女隐奸": lambda on: set_hidden(2 if on else 0),
+    "男隐奸": lambda on: set_hidden(3 if on else 0),
+    "双隐奸": lambda on: set_hidden(4 if on else 0),
+}
+# 监禁差分与五档的对应：监禁时替换五档
+PRISON_GROUP = ["监禁(陌生)", "监禁(思慕或恋慕)", "监禁(恋人或爱侣)", "监禁(屈从或驯服)", "监禁(宠物或奴隶)"]
+assert sorted(list(MODE_STATE) + PRISON_GROUP + ["常规"]) == sorted(gen_paperdoll.CONSCIOUS_LIST)
+# 隐奸前提要求场景里有一个不在隐奸中的清醒旁人（隐奸开始时玩家与交互对象都会标上同一个模式，见 hidden_sex_panel）
+bystander = make_character(2, "旁观干员", position=npc.position)
+headless_base._scene_list_add(headless_base.scene_str(player.position), 0)
+
+
+def set_group_sex(on, exhibition_ability):
+    """开关群交模式，并设交互对象的露出能力（群交低露出 / 高露出以 4 为界）"""
+    cache.group_sex_mode = on
+    npc.ability[34] = exhibition_ability if on else 0
+
+
+def set_exhibitionism(mode):
+    """设置玩家与交互对象的露出模式（游戏里两人同时标上）"""
+    player.sp_flag.exhibitionism_sex_mode = mode
+    npc.sp_flag.exhibitionism_sex_mode = mode
+
+
+def set_hidden(mode):
+    """设置玩家与交互对象的隐奸模式（游戏里两人同时标上）"""
+    player.sp_flag.hidden_sex_mode = mode
+    npc.sp_flag.hidden_sex_mode = mode
 
 
 def set_fall(talent_id):
@@ -71,11 +112,74 @@ def set_variant(unconscious_h, pretend_sleep, hypnosis_mode):
     npc.hypnosis.active_h = hypnosis_mode == "active_h"
 
 
-def hit_cids(behavior, part):
-    """以玩家为主体求某段候选，返回命中的cid集合"""
+def hit_weights(behavior, part):
+    """以玩家为主体求某段候选，返回 {命中的cid: 权重}"""
     with talk.player_target_as(1):
         data, _cache = talk.get_talk_common_weight_data(game_config.config_talk_common_cid_list_by_part[behavior][part], {})
-    return {c for cids in data.values() for c in cids}
+    return {c: weight for weight, cids in data.items() for c in cids}
+
+
+def hit_cids(behavior, part):
+    """以玩家为主体求某段候选，返回命中的cid集合"""
+    return set(hit_weights(behavior, part))
+
+
+def group_weight(behavior, part, group, weights):
+    """某组在某段命中的权重集合（正常应只有一个值）"""
+    return {weights[cid] for cid in expect_cids(behavior, part, [group]) if cid in weights}
+
+
+def check_conscious(behavior, conscious_flag, samples):
+    """核对有意识差分：常规、13 种方式、5 种监禁各自只在对应状态命中，并且权重桶符合设计
+
+    参数:
+        behavior (str): 行为id
+        conscious_flag (bool): 该指令是否写了有意识差分；没写时只核对监禁状态下五档照常命中（旧行为不变）
+        samples (list): 展开样本 [(状态名, 文本)]，原地追加
+    """
+    set_variant(0, False, "")
+    if not conscious_flag:
+        npc.sp_flag.imprisonment = 1
+        set_fall(None)
+        check(f"{behavior} 没有有意识差分时监禁照常出五档", hit_cids(behavior, "A") == expect_cids(behavior, "A", [0, gen_paperdoll.GENERAL_GROUP]))
+        npc.sp_flag.imprisonment = 0
+        return
+    # 13 种方式：生效时命中本档 + 通用 + 该方式（常规不命中），方式的权重固定为 MODE_WEIGHT
+    for name, setter in MODE_STATE.items():
+        setter(True)
+        for talent_id, tier in ((None, 0), (201, 1), (213, 4)):
+            set_fall(talent_id)
+            for part in ("A", "B", "C"):
+                weights = hit_weights(behavior, part)
+                check(f"{behavior} {name} 档{tier} {part}段", set(weights) == expect_cids(behavior, part, [tier, gen_paperdoll.GENERAL_GROUP, name]), sorted(weights)[:3])
+                check(f"{behavior} {name} 档{tier} {part}段 权重", group_weight(behavior, part, name, weights) == {gen_paperdoll.MODE_WEIGHT}, group_weight(behavior, part, name, weights))
+        for _ in range(3):
+            text = expand(behavior)
+            check(f"{behavior} {name} 整段展开", "{" not in text and "}" not in text and len([x for x in text.split("\n") if x]) == 3, repr(text))
+        samples.append((name, text))
+        setter(False)
+    # 监禁：五档不出，命中通用 + 对应的监禁差分，权重与五档原来相同
+    npc.sp_flag.imprisonment = 1
+    for talent_id, tier in TIER_CASES:
+        set_fall(talent_id)
+        name = PRISON_GROUP[tier]
+        for part in ("A", "B", "C"):
+            weights = hit_weights(behavior, part)
+            check(f"{behavior} 监禁 素质{talent_id} {part}段", set(weights) == expect_cids(behavior, part, [name, gen_paperdoll.GENERAL_GROUP]), sorted(weights)[:3])
+            check(f"{behavior} {name} {part}段 权重", group_weight(behavior, part, name, weights) == {gen_paperdoll.TIER_WEIGHT[tier]}, group_weight(behavior, part, name, weights))
+        for _ in range(3):
+            text = expand(behavior)
+            check(f"{behavior} {name} 整段展开", "{" not in text and "}" not in text and len([x for x in text.split("\n") if x]) == 3, repr(text))
+        samples.append((name, text))
+    npc.sp_flag.imprisonment = 0
+    # 无意识状态下有意识差分一律不出（各方式开着时也一样）
+    set_fall(None)
+    for name in ("睡奸", "平然"):
+        set_variant(*VARIANT_STATE[name])
+        set_hidden(4)
+        check(f"{behavior} {name}+双隐奸 只出无意识差分", hit_cids(behavior, "B") == expect_cids(behavior, "B", [name]))
+        set_hidden(0)
+    set_variant(0, False, "")
 
 
 def expect_cids(behavior, part, group_list):
@@ -101,11 +205,18 @@ for behavior in behavior_list:
     check(f"{behavior} 有ABC三段", sorted(game_config.config_talk_common_cid_list_by_part.get(behavior, {})) == ["A", "B", "C"])
     samples = []
     set_variant(0, False, "")
+    # 写了有意识差分的指令：私下独处时还会命中常规（权重 1，与通用同桶），五档权重不变
+    conscious_flag = gen_paperdoll.has_conscious(behavior)
+    private_groups = [gen_paperdoll.GENERAL_GROUP] + (["常规"] if conscious_flag else [])
     for talent_id, tier in TIER_CASES:
         set_fall(talent_id)
         for part in ("A", "B", "C"):
-            hit = hit_cids(behavior, part)
-            check(f"{behavior} 素质{talent_id} 档{tier} {part}段", hit == expect_cids(behavior, part, [tier, gen_paperdoll.GENERAL_GROUP]), sorted(hit)[:3])
+            weights = hit_weights(behavior, part)
+            hit = set(weights)
+            check(f"{behavior} 素质{talent_id} 档{tier} {part}段", hit == expect_cids(behavior, part, [tier] + private_groups), sorted(hit)[:3])
+            check(f"{behavior} 档{tier} {part}段 五档权重", group_weight(behavior, part, tier, weights) == {gen_paperdoll.TIER_WEIGHT[tier]}, group_weight(behavior, part, tier, weights))
+            if conscious_flag:
+                check(f"{behavior} 档{tier} {part}段 常规权重", group_weight(behavior, part, "常规", weights) == {1}, group_weight(behavior, part, "常规", weights))
         for _ in range(5):
             text = expand(behavior)
             check(f"{behavior} 档{tier} 整段展开", "{" not in text and "}" not in text and len([x for x in text.split("\n") if x]) == 3, repr(text))
@@ -122,6 +233,7 @@ for behavior in behavior_list:
             text = expand(behavior)
             check(f"{behavior} {name} 整段展开", "{" not in text and "}" not in text and len([x for x in text.split("\n") if x]) == 3, repr(text))
         samples.append((name, text))
+    check_conscious(behavior, conscious_flag, samples)
     set_variant(0, False, "")
     set_fall(None)
     if SHOW_SAMPLES:

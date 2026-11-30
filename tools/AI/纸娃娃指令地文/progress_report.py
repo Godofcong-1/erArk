@@ -68,7 +68,10 @@ for agent_id, (name, stage) in started.items():
 order = list(table)
 if options.args:
     with open(options.args, encoding="utf-8") as f:
-        order = [item["name"] for item in json.load(f)["instructions"]]
+        run_args = json.load(f)
+    # 有意识差分单元的标签是「指令名/单元」，base 单元仍是指令名（与工作流的 unitLabel 一致）
+    unit_list = run_args.get("units") or ["base"]
+    order = [item["name"] if unit == "base" else f"{item['name']}/{unit}" for item in run_args["instructions"] for unit in unit_list]
 
 finished, running, not_started = [], [], []
 for name in order:
