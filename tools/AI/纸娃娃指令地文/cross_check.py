@@ -3,6 +3,7 @@
 
 用法（仓库根目录）:
     .conda/python.exe tools/AI/纸娃娃指令地文/cross_check.py <行为id>        只查这个指令的句子与其他指令的雷同（去重子代理用）
+        拆了服装状态的指令（spec 的 cloth_split）可以写「行为id@服装状态」只查这一种状态，只写行为id时查它的全部状态
     .conda/python.exe tools/AI/纸娃娃指令地文/cross_check.py --plan <输出.json> [--split]
         全部指令两两比较，按「每对只改一句」分好工写成 JSON（主代理用）
         --split：再把分工拆成 dedup_plan/<行为id>.json（每个去重子代理读自己那份，先清空旧文件），
@@ -45,35 +46,46 @@ def is_protected(behavior: str, group) -> bool:
     """
     # 有意识差分的范例是口交与正常位（试点，2026-11-28 用户认可）；帽子交的有意识差分是批量写的，不算范例
     if group in g.CONSCIOUS_PREMISE:
-        return behavior in g.CONSCIOUS_REFERENCE_BEHAVIORS
+        return g.split_target(behavior)[0] in g.CONSCIOUS_REFERENCE_BEHAVIORS
     # base（五档、通用、无意识差分）的范例是帽子交
-    return behavior == g.REFERENCE_BEHAVIOR
+    return g.split_target(behavior)[0] == g.REFERENCE_BEHAVIOR
 
 
 def group_file(behavior: str, group) -> str:
-    """某指令某组所在的文本源文件名
+    """某指令（或「行为id@服装状态」）某组所在的文本源文件名
 
     参数:
-        behavior (str): 行为id
+        behavior (str): 行为id，拆了服装状态的指令为「行为id@服装状态」
         group (int | str): 组名
     返回:
-        str: 文件名，如 handjob_露出.txt
+        str: 文件名，如 handjob_露出.txt、touch_legs_无意识@有服装.txt
     """
     suffix = next(suffix for suffix, groups in g.FILE_GROUPS.items() if group in groups)
-    return f"{behavior}{suffix}.txt"
+    base, state = g.split_target(behavior)
+    return g.src_name(base, suffix, state)
 
 
 def all_behaviors() -> list:
-    """列出已有文本源的全部指令"""
-    # 去掉各单元的文件名后缀（_无意识、_场合 等）后剩下的就是指令
-    suffix_list = [suffix + ".txt" for suffix in g.FILE_GROUPS if suffix]
-    return sorted(n[:-4] for n in os.listdir(g.SRC_DIR) if n.endswith(".txt") and not any(n.endswith(suffix) for suffix in suffix_list))
+    """列出已有文本源的全部指令；拆了服装状态的指令每种状态算一个（「行为id@服装状态」），各状态互斥、不同池，彼此不比"""
+    result = set()
+    for name in os.listdir(g.SRC_DIR):
+        if not name.endswith(".txt"):
+            continue
+        # 文件名 = 行为id + 单元后缀 + 「@服装状态」：去掉状态后缀再去掉单元后缀（_无意识、_场合 等），剩下的就是指令
+        stem, _sep, state = name[:-4].partition("@")
+        for suffix in sorted((s for s in g.FILE_GROUPS if s), key=len, reverse=True):
+            if stem.endswith(suffix):
+                stem = stem[: -len(suffix)]
+                break
+        result.add(stem + g.state_suffix(state))
+    return sorted(result)
 
 
 def load_lines(behavior: str) -> dict:
-    """读入某指令的全部句子：{(组, 段): [(原句, 正文, 二元组集合)]}"""
+    """读入某指令（或「行为id@服装状态」）的全部句子：{(组, 段): [(原句, 正文, 二元组集合)]}"""
     result = {}
-    for file_name in (f"{behavior}{suffix}.txt" for suffix in g.FILE_GROUPS):
+    base, state = g.split_target(behavior)
+    for file_name in (g.src_name(base, suffix, state) for suffix in g.FILE_GROUPS):
         path = os.path.join(g.SRC_DIR, file_name)
         if not os.path.exists(path):
             continue
@@ -108,8 +120,8 @@ def scan(targets: list, data: dict) -> list:
                 matcher = difflib.SequenceMatcher(autojunk=False)
                 matcher.set_seq2(body_a)
                 for b in behaviors:
-                    # 两边都在 targets 里时只按字典序算一次
-                    if b == a or (b in target_set and b < a):
+                    # 两边都在 targets 里时只按字典序算一次；同一指令的不同服装状态互斥、不同池，不算跨指令雷同
+                    if b == a or (b in target_set and b < a) or g.split_target(b)[0] == g.split_target(a)[0]:
                         continue
                     for text_b, body_b, grams_b in data[b].get(key, []):
                         ratio = similar(body_a, grams_a, body_b, grams_b, matcher)
@@ -179,7 +191,10 @@ def split_plan(plan: list) -> str:
     for entry in plan:
         with open(os.path.join(PLAN_DIR, f"{entry['behavior']}.json"), "w", encoding="utf-8") as f:
             json.dump(entry["items"], f, ensure_ascii=False, indent=1)
-        tasks.append({"behavior": entry["behavior"], "name": specs[entry["behavior"]]["name"], "count": len(entry["items"])})
+        # 拆了服装状态的指令每种状态一个任务，名字带上状态，如「摸腿(有服装)」
+        base, state = g.split_target(entry["behavior"])
+        name = specs[base]["name"] + (f"({state})" if state else "")
+        tasks.append({"behavior": entry["behavior"], "name": name, "count": len(entry["items"])})
     tasks_path = os.path.join(PLAN_DIR, "_tasks.json")
     with open(tasks_path, "w", encoding="utf-8") as f:
         json.dump({"tasks": tasks}, f, ensure_ascii=False, indent=1)
@@ -200,7 +215,12 @@ if __name__ == "__main__":
             print(f"已拆分到 {PLAN_DIR}，工作流参数：{split_plan(plan)}")
         sys.exit(0)
     behavior = sys.argv[1]
-    hits = scan([behavior], data)
+    # 拆了服装状态的指令在 data 里只有「行为id@状态」：只写行为id时把它的每种状态都查一遍
+    targets = [behavior] if behavior in data else [key for key in data if g.split_target(key)[0] == behavior]
+    if not targets:
+        print(f"{behavior} 没有文本源（拆了服装状态的指令写「行为id@状态」或只写行为id）")
+        sys.exit(1)
+    hits = scan(targets, data)
     for r, key, a, ta, b, tb in hits:
         print(f"{r}\t{key[0]} {key[1]}\t{ta}\n\t\t与 {b}：{tb}")
     print(f"雷同 {len(hits)} 处")

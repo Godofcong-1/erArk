@@ -14,6 +14,9 @@
              只对这一次运行，给所列的单个行为追加部位短词 / 禁用词（只增不删，不写回 spec.json）。
              子代理不改 spec.json，需要追加时用这两个参数校验，并把追加项写进返回结果；
              主代理在工作流结束后用 make_specs.py --merge=<文件> 合并进 spec.json
+    <行为id>@<服装状态>
+             spec 有 cloth_split 的指令：配合 --check 只校验这一种服装状态的文本源（各状态由不同的写作代理同时写）；
+             只写行为id时校验或生成全部状态
 
 文件:
     spec.json                 全部指令的规则，以行为id为键：部位短词、服装占位符、豁免词、额外禁用词，见 写作指南.md
@@ -26,6 +29,9 @@
     src/<行为id>_部位.txt     spec 的 part_traits 为 true 时：部位素质差分，只写与本指令主部位相关的那几类素质（见 PART_TRAIT_CATEGORY_RULE），
                               每种素质分有意识、无意识两组，组名为身体部位前提的 md 文件名加「(有意识)」「(无意识)」，
                               如 `## 巨乳(有意识) A`、`## 粗大(无意识) C1`；无意识组只写 A、B1、C1 三段
+    src/<行为id><单元后缀>@<服装状态>.txt
+                              spec 有 cloth_split 的指令（摸某一处身体）：上面每个文本源按这一处的服装状态（CLOTH_SPLIT）各写一份，
+                              如 src/touch_legs@有服装.txt、src/touch_legs_无意识@无服装.txt；组与段同上，不带状态的文件不再使用
     每组 10 行，一行一条；空行忽略
 输出:
     data/talk_common/action_<段>/<spec.dir>/<行为id>_<段>.csv；类型名 action_part_<行为id>_<A|B|C>（B1/B2 同属 B，C1/C2 同属 C）
@@ -39,6 +45,8 @@ cid（游戏会在前面拼上文件名，B1 与 B2 不冲突）:
     t_unconscious_flag_0（对方没有任何无意识状态）让清醒文本与各无意识差分互斥：平然状态下普通文本本来也能通过无意识判定，不加会混着抽
     写了有意识差分的指令，五档再加 t_imprisonment_0 与固定权重（原权重不变）：被监禁时由监禁差分替换五档
     写了部位素质差分的指令，无意识差分与分档体控差分再加固定权重 UNCONSCIOUS_WEIGHT：与部位素质的无意识组混抽时比例不失衡
+    服装差分（spec 的 cloth_split）：每行再加本服装状态的前提（各状态互斥），cid 加 CLOTH_CID_STEP * (状态序号 + 1)；
+    原本按前提个数计权重的行补上等值的固定权重，加进来的服装前提不改变各组的权重
 权重（纸娃娃按「每个通过的前提记 1」求和，先按权重值抽桶、再桶内等概率）:
     五档 2～3，通用 1；常规固定 1（与通用同桶）；其余 13 种方式固定 4；监禁与对应档相同；
     部位素质差分固定 1：有意识组与通用、常规同桶，无意识组单独一桶，对上固定权重 4 的无意识差分
@@ -260,6 +268,93 @@ def group_segments(group) -> list:
     if group in PART_TRAIT_GROUP and PART_TRAIT_GROUP[group][1] == "无意识":
         return TRAIT_UNCONSCIOUS_SEGMENTS
     return SEGMENT_LIST
+
+
+# 服装差分（spec 的 cloth_split）：摸某一处身体的指令按这一处的穿戴拆成几种服装状态，全部文本源每种状态各写一份
+#   （文件名在单元后缀之后加「@状态」，如 src/touch_legs@有服装.txt、src/touch_legs_无意识@无服装.txt）
+#   拆分方式 -> {状态名: (前提列表, 本状态可用的服装占位符)}；各状态的前提互斥；状态的顺序即 cid 的顺序，不要调换
+#   服装占位符只在它的状态里可用：其余状态里那一格是空的，占位符会落到「没穿袜子的双腿」这类兜底文本
+CLOTH_SPLIT = {
+    # 摸头：帽子格（多为发卡、发箍、头花、发绳，少数是帽子，另有防风面罩、眼部面具）
+    "hat": {"有服装": (["t_wear_hat"], ["{TargetHatName}"]), "无服装": (["t_not_wear_hat"], [])},
+    # 摸手：手套格（另有戒指、扇子、袖套、臂甲）
+    "gloves": {"有服装": (["t_wear_gloves"], ["{TargetGloveName}"]), "无服装": (["t_not_wear_gloves"], [])},
+    # 摸腿、摸脚：袜子格（长袜、连裤袜、短袜，另有腿环、护膝、绑腿带、战术腿带）；摸脚的指令在她穿着鞋时不能触发，鞋子不用分
+    "socks": {"有服装": (["t_wear_socks"], ["{TargetSocName}"]), "无服装": (["t_not_wear_socks"], [])},
+    # 摸脸：眼镜格与口饰格；两样都戴时归口饰（口饰挡住嘴，比眼镜影响的动作多），眼镜状态因此一定没戴口饰
+    "face": {
+        "口饰": (["t_wear_in_mouse"], ["{TargetMouthDecoName}"]),
+        "眼镜": (["t_wear_glass", "t_not_wear_in_mouse"], ["{TargetGlassesName}"]),
+        "无服装": (["t_not_wear_glass", "t_not_wear_in_mouse"], []),
+    },
+}
+CLOTH_CID_STEP = 100000
+# 服装前提 -> (服装部位cid, 是否穿着)：前提都按交互对象这一格穿没穿东西判断（handle_premise_cloth），verify_paperdoll 按它给测试干员穿脱
+CLOTH_PREMISE_SLOT = {
+    "t_wear_hat": (0, True),
+    "t_not_wear_hat": (0, False),
+    "t_wear_glass": (1, True),
+    "t_not_wear_glass": (1, False),
+    "t_wear_in_mouse": (4, True),
+    "t_not_wear_in_mouse": (4, False),
+    "t_wear_gloves": (7, True),
+    "t_not_wear_gloves": (7, False),
+    "t_wear_socks": (10, True),
+    "t_not_wear_socks": (10, False),
+}
+assert all(premise in CLOTH_PREMISE_SLOT for states in CLOTH_SPLIT.values() for premises, _items in states.values() for premise in premises)
+# 各 cid 段（最大为部位素质差分的 6000 + 组数*100，目前 42 组到 10109）都在一个 CLOTH_CID_STEP 之内，加上服装状态的偏移后不会撞号
+assert 6000 + len(PART_TRAIT_LIST) * 100 <= CLOTH_CID_STEP
+
+
+def cloth_states(spec: dict) -> list:
+    """该指令的服装状态列表：spec 没有 cloth_split 时为 [""]（不拆，文件名不带「@状态」）
+
+    参数:
+        spec (dict): 该指令的 spec
+    返回:
+        list: 状态名列表
+    """
+    kind = spec.get("cloth_split", "")
+    if not kind:
+        return [""]
+    if kind not in CLOTH_SPLIT:
+        raise ValueError(f"spec 的 cloth_split 为 {kind}，只能是 {'、'.join(CLOTH_SPLIT)}")
+    return list(CLOTH_SPLIT[kind])
+
+
+def cloth_of(spec: dict, state: str):
+    """某服装状态的 (状态序号, 前提列表, 服装占位符列表)；不拆的指令（state 为空）返回 None
+
+    参数:
+        spec (dict): 该指令的 spec
+        state (str): 服装状态名
+    返回:
+        tuple | None: (状态序号, 前提列表, 服装占位符列表)
+    """
+    if not state:
+        return None
+    states = CLOTH_SPLIT[spec["cloth_split"]]
+    premises, items = states[state]
+    return list(states).index(state), premises, items
+
+
+def state_suffix(state: str) -> str:
+    """服装状态在文件名里的后缀：「@状态」，不拆时为空"""
+    return f"@{state}" if state else ""
+
+
+def src_name(behavior: str, suffix: str, state: str = "") -> str:
+    """文本源文件名：行为id + 单元后缀 + 服装状态后缀，如 touch_legs_无意识@有服装.txt"""
+    return f"{behavior}{suffix}{state_suffix(state)}.txt"
+
+
+def split_target(target: str) -> tuple:
+    """把命令行的「行为id」或「行为id@服装状态」拆成 (行为id, 服装状态)；没写状态时状态为空"""
+    behavior, _sep, state = target.partition("@")
+    return behavior, state
+
+
 LINE_MAX = 90
 
 # 默认禁用词（spec.allow_words 可豁免其中的词，spec.forbidden 可追加）：
@@ -276,6 +371,9 @@ DEFAULT_FORBIDDEN = [
     "射了", "射满", "灌满", "喷射", "射出来了", "射进了", "射在了", "射到了", "精液溅", "精液喷",
     "脚", "鞋", "袜", "裙",
 ]
+# H 内外共用的猥亵指令（spec 的 non_h 为 true，如摸头、摸脸）另禁的词：非 H 时她只是被摸了一下，不写性器、插入、性交与高潮
+#   （阴茎占位符同样不许用，见 check_text）；H 里的气氛照样可以写
+NON_H_FORBIDDEN = ["肉棒", "阴茎", "性器", "小穴", "蜜穴", "肉穴", "插入", "抽插", "性交", "做爱", "高潮", "绝顶", "精液"]
 
 
 def load_all_specs() -> dict:
@@ -342,7 +440,9 @@ def check_text(text: str, spec: dict, group, segment: str) -> list:
         errors.append("半角逗号")
     if len(text) > LINE_MAX:
         errors.append(f"过长{len(text)}")
-    allowed = {"{Name}", "{TargetName}", penis} | set(main_list) | set(extra_list) | set(item_list)
+    # H 内外共用的猥亵指令（spec 的 non_h 为 true）不写阴茎：非 H 时她只是被摸了一下
+    non_h_flag = bool(spec.get("non_h", False))
+    allowed = {"{Name}", "{TargetName}"} | ({penis} if not non_h_flag else set()) | set(main_list) | set(extra_list) | set(item_list)
     for placeholder in re.findall(r"\{[^{}]*\}", text):
         if placeholder not in allowed:
             errors.append(f"占位符{placeholder}不在本段允许范围")
@@ -357,7 +457,9 @@ def check_text(text: str, spec: dict, group, segment: str) -> list:
     part_flag = any(p in text for p in main_list + item_list) or any(word in stripped for word in literal_list)
     penis_flag = penis in text
     if segment.startswith("C"):
-        if not part_flag and not penis_flag:
+        if non_h_flag and not part_flag:
+            errors.append(f"缺本指令部位（{'、'.join(main_list + item_list + literal_list)}）")
+        elif not part_flag and not penis_flag:
             errors.append(f"缺{penis}与本指令部位")
     else:
         if not part_flag:
@@ -368,7 +470,10 @@ def check_text(text: str, spec: dict, group, segment: str) -> list:
     if group not in MASTER_GROUPS and "主人" in text:
         errors.append("非宠物·奴隶档称主人")
     allow_words = set(spec.get("allow_words", []))
-    for word in [w for w in DEFAULT_FORBIDDEN if w not in allow_words] + list(spec.get("forbidden", [])):
+    forbidden_words = [w for w in DEFAULT_FORBIDDEN if w not in allow_words] + list(spec.get("forbidden", []))
+    if non_h_flag:
+        forbidden_words += [w for w in NON_H_FORBIDDEN if w not in allow_words]
+    for word in forbidden_words:
         if word in stripped:
             errors.append(f"禁用词{word}")
     # 有意识差分不许在部位占位符前加形容（短词本身已是「形容词+名词」，叠起来成了「湿热的湿润小嘴」）；
@@ -480,8 +585,9 @@ def similar_body(text: str, bodies: list) -> tuple:
 
 
 def has_conscious(behavior: str) -> bool:
-    """该指令是否已写了有意识差分（四个文件里有任意一个存在就算；缺的那几个由校验报出）"""
-    return any(os.path.exists(os.path.join(SRC_DIR, f"{behavior}{suffix}.txt")) for suffix in CONSCIOUS_SUFFIXES)
+    """该指令是否已写了有意识差分（任一服装状态的四个文件里有任意一个存在就算；缺的那几个由校验报出，各状态要写齐同样的单元）"""
+    states = cloth_states(load_all_specs()[behavior])
+    return any(os.path.exists(os.path.join(SRC_DIR, src_name(behavior, suffix, state))) for suffix in CONSCIOUS_SUFFIXES for state in states)
 
 
 def has_tiered(spec: dict) -> bool:
@@ -558,8 +664,8 @@ def file_groups(suffix: str, spec: dict) -> list:
     return FILE_GROUPS[suffix]
 
 
-def load_behavior(behavior: str, pack: str = "") -> tuple:
-    """读入并校验某指令的文本源；返回 (spec, {(组, 段): [文本]}, 问题列表, 是否有有意识差分)
+def load_behavior(behavior: str, pack: str = "", state: str = "") -> tuple:
+    """读入并校验某指令（某一种服装状态）的文本源；返回 (spec, {(组, 段): [文本]}, 问题列表, 是否有有意识差分)
 
     参数:
         behavior (str): 行为id
@@ -567,12 +673,22 @@ def load_behavior(behavior: str, pack: str = "") -> tuple:
             有意识差分的一个文件（场合 / 露出 / 隐奸 / 监禁）、分五档的体控差分的一个文件（木头人 / 逆推）
             或部位素质差分（部位）；为空时校验全部文本源。
             各单元由不同的写作代理同时写，各自只查自己那一份，免得被别人还没写完的文件报错
+        state (str): 服装状态（spec 有 cloth_split 时必填，读带「@状态」的那一套文件；各状态互斥、不同池，分开校验）；不拆的指令为空
     返回:
         tuple: (spec, groups, errors, conscious_flag)；groups 含读入的全部组（包括只用来比较的五档与通用）
     """
     spec = load_spec(behavior)
     errors = []
     groups = {}
+    states = cloth_states(spec)
+    if state not in states:
+        # 拆了服装状态的指令要带状态读，不拆的指令不能带状态
+        expect = "、".join(f"{behavior}@{s}" for s in states) if states != [""] else behavior
+        return spec, groups, [(behavior, "服装状态不对", f"{state or '（未写）'}，应为 {expect}")], has_conscious(behavior)
+    cloth = cloth_of(spec, state)
+    # 本状态的服装占位符算作本指令可用的服装占位符（check_text 按 spec 的 items 放行，也算本指令部位）
+    if cloth:
+        spec = dict(spec, items=list(spec.get("items", [])) + [item for item in cloth[2] if item not in spec.get("items", [])])
     conscious_flag = has_conscious(behavior)
     tiered_flag = has_tiered(spec)
     trait_flag = has_part_traits(spec)
@@ -597,8 +713,11 @@ def load_behavior(behavior: str, pack: str = "") -> tuple:
         load_suffixes = list(dict.fromkeys(load_suffixes + TRAIT_POOL_SUFFIXES + TRAIT_POOL_UNCONSCIOUS_SUFFIXES))
     key_suffix = {}
     for suffix in load_suffixes:
-        file_name = f"{behavior}{suffix}.txt"
+        file_name = src_name(behavior, suffix, state)
         path = os.path.join(SRC_DIR, file_name)
+        # 拆了服装状态的指令只读带「@状态」的文件：不带状态的同名文件多半是写错了文件名，不报就会被静默忽略
+        if state and suffix in check_suffixes and os.path.exists(os.path.join(SRC_DIR, src_name(behavior, suffix))):
+            errors.append((behavior, "拆了服装状态的指令不用不带状态的文本源，内容要写进带「@状态」的文件", src_name(behavior, suffix)))
         if not os.path.exists(path):
             if suffix in check_suffixes:
                 errors.append((behavior, "缺文本源", file_name))
@@ -679,7 +798,7 @@ def load_behavior(behavior: str, pack: str = "") -> tuple:
     return spec, groups, errors, conscious_flag
 
 
-def group_cid_premise(group, index: int, conscious_flag: bool = False, trait_flag: bool = False) -> tuple:
+def group_cid_premise(group, index: int, conscious_flag: bool = False, trait_flag: bool = False, cloth=None) -> tuple:
     """取某组某条的 cid 数值与前提
 
     参数:
@@ -689,9 +808,21 @@ def group_cid_premise(group, index: int, conscious_flag: bool = False, trait_fla
             并用固定权重保持五档原有的权重
         trait_flag (bool): 该指令是否写了部位素质差分；是时无意识差分与分档体控差分加上固定权重 UNCONSCIOUS_WEIGHT，
             与部位素质的无意识组（权重 1）混抽时部位素质合计约占 1/5
+        cloth (tuple | None): 服装状态 cloth_of 的返回值 (状态序号, 前提列表, 服装占位符列表)；不拆的指令为 None
     返回:
         tuple: (cid 数值, 前提)
     """
+    cid, premise = base_cid_premise(group, index, conscious_flag, trait_flag)
+    if cloth is None:
+        return cid, premise
+    state_index, cloth_premises, _items = cloth
+    # 原本按前提个数计权重的行（纸娃娃按「每个通过的前提记 1」求和）补上等值的固定权重，加进来的服装前提才不会把它抬高
+    weight_part = "" if "CVP_A2_Weight|0_E_" in premise else f"&{fixed_weight(len(premise.split('&')))}"
+    return cid + CLOTH_CID_STEP * (state_index + 1), f"{premise}&{'&'.join(cloth_premises)}{weight_part}"
+
+
+def base_cid_premise(group, index: int, conscious_flag: bool = False, trait_flag: bool = False) -> tuple:
+    """取某组某条不计服装状态时的 cid 数值与前提（参数见 group_cid_premise）"""
     if isinstance(group, int):
         if conscious_flag:
             return 1000 + group * 100 + index, f"{TIER_PREMISE[group]}&t_unconscious_flag_0&t_imprisonment_0&{fixed_weight(TIER_WEIGHT[group])}"
@@ -710,59 +841,95 @@ def group_cid_premise(group, index: int, conscious_flag: bool = False, trait_fla
 
 
 def build_csv(type_id: str, rows: list, conscious_flag: bool = False, trait_flag: bool = False) -> str:
-    """拼出整份 CSV 文本；rows 为 [(组, 序号, 文本)]，各组之间空一行；conscious_flag 与 trait_flag 见 group_cid_premise"""
+    """拼出整份 CSV 文本；rows 为 [(组, 序号, 文本)] 或 [(组, 序号, 文本, 服装状态 cloth_of)]，各组之间空一行；
+    conscious_flag、trait_flag 与服装状态见 group_cid_premise"""
     out = HEADER
     last_group = None
-    for group, index, text in rows:
-        if group != last_group:
+    for row in rows:
+        group, index, text = row[:3]
+        cloth = row[3] if len(row) > 3 else None
+        # 换组或换服装状态时空一行
+        group_key = (group, cloth[0] if cloth else None)
+        if group_key != last_group:
             out += "\r\n"
-            last_group = group
-        cid, premise = group_cid_premise(group, index, conscious_flag, trait_flag)
+            last_group = group_key
+        cid, premise = group_cid_premise(group, index, conscious_flag, trait_flag, cloth)
         out += f"{cid},{type_id},0,{premise},{text}\r\n"
     return out
 
 
 if __name__ == "__main__":
-    behavior_list = [arg for arg in sys.argv[2:] if not arg.startswith("--")]
+    # 命令行的目标：行为id，或「行为id@服装状态」（只查这一种服装状态）
+    target_list = [arg for arg in sys.argv[2:] if not arg.startswith("--")]
     if "--all" in sys.argv:
-        behavior_list = sorted(behavior for behavior in load_all_specs() if os.path.exists(os.path.join(SRC_DIR, behavior + ".txt")))
+        # 有文本源的指令：不拆的看 src/<行为id>.txt，拆了服装状态的看任一状态的 src/<行为id>@<状态>.txt
+        target_list = sorted(
+            behavior
+            for behavior, spec in load_all_specs().items()
+            if any(os.path.exists(os.path.join(SRC_DIR, src_name(behavior, "", state))) for state in cloth_states(spec))
+        )
     # 临时追加的规则只对单个行为有意义，混在多个行为或 --all 里容易把一个指令的豁免带给别的指令
-    if (ADD_EXTRA or ADD_FORBIDDEN) and len(behavior_list) != 1:
+    if (ADD_EXTRA or ADD_FORBIDDEN) and len(target_list) != 1:
         print("--add-extra / --add-forbidden 只能配合单个行为id使用")
         sys.exit(1)
     # 只看规则：打印所列行为生效的 spec 块（含临时追加项）后退出
     if "--show-spec" in sys.argv:
-        for behavior in behavior_list:
+        for target in target_list:
+            behavior, _state = split_target(target)
             spec = load_spec(behavior)
             print(json.dumps({behavior: spec}, ensure_ascii=False, indent=2))
+            # 服装差分：每个文本单元按服装状态各写一份，列出各状态的前提、可用的服装占位符与文件名
+            if spec.get("cloth_split"):
+                print(f"{behavior} 拆服装状态（cloth_split={spec['cloth_split']}，写作指南 3.6）：下面每个文本单元按以下 {len(cloth_states(spec))} 种状态各写一份，文件名在单元后缀之后加「@状态」")
+                for state in cloth_states(spec):
+                    _index, premises, items = cloth_of(spec, state)
+                    print(f"  {state}：前提 {'&'.join(premises)}；可用服装占位符 {'、'.join(items) or '无'}；如 src/{src_name(behavior, '', state)}、src/{src_name(behavior, '_无意识', state)}；校验目标写 {behavior}@{state}")
             # 部位素质差分要写哪几组由主部位推出来，spec 里看不到，这里直接列出
             if has_part_traits(spec):
-                print(f"{behavior} 的部位素质差分（src/{behavior}_部位.txt）要写这 {len(part_trait_names(spec))} 种素质，每种分有意识、无意识两组，共 {len(part_trait_groups(spec))} 组：")
+                trait_files = "、".join(f"src/{src_name(behavior, '_部位', state)}" for state in cloth_states(spec))
+                print(f"{behavior} 的部位素质差分（{trait_files}）要写这 {len(part_trait_names(spec))} 种素质，每种分有意识、无意识两组，共 {len(part_trait_groups(spec))} 组：")
                 for trait, doc in part_trait_docs(spec):
                     print(f"  {trait}(有意识)、{trait}(无意识)：{doc}")
         sys.exit(0)
     # 只校验某一个文本单元（写作代理用）；不能用来生成 CSV
     pack = next((arg[len("--pack=") :] for arg in sys.argv if arg.startswith("--pack=")), "")
     pack_list = ["base"] + [suffix[1:] for suffix in CONSCIOUS_SUFFIXES + TIERED_SUFFIXES + TRAIT_SUFFIXES]
-    if pack and (pack not in pack_list or not CHECK_ONLY or len(behavior_list) != 1):
+    if pack and (pack not in pack_list or not CHECK_ONLY or len(target_list) != 1):
         print(f"--pack 只能配合 --check 与单个行为id使用，取值为 {'、'.join(pack_list)}")
+        sys.exit(1)
+    # 只查一种服装状态也只能校验：生成 CSV 要把全部状态拼进同一份文件，漏一种就会把它从游戏里删掉
+    if any(split_target(target)[1] for target in target_list) and not CHECK_ONLY:
+        print("「行为id@服装状态」只能配合 --check 使用；生成 CSV 时只写行为id，全部服装状态一起生成")
         sys.exit(1)
     all_errors = []
     outputs = {}
-    for behavior in behavior_list:
-        spec, groups, errors, conscious_flag = load_behavior(behavior, pack)
-        all_errors += errors
-        if pack == "base":
-            counted_groups = FILE_GROUPS[""] + FILE_GROUPS["_无意识"]
-        else:
-            counted_groups = file_groups("_" + pack, spec) if pack else GROUP_LIST
-        counts = {segment: sum(len(groups.get((group, segment), [])) for group in counted_groups) for segment in SEGMENT_LIST}
-        print(behavior, counts, f"问题 {len(errors)} 处")
-        # 先算好全部内容，全部校验通过后再写文件
+    for target in target_list:
+        behavior, only_state = split_target(target)
+        spec = load_spec(behavior)
+        try:
+            state_list = [only_state] if only_state else cloth_states(spec)
+        except ValueError as error:
+            all_errors.append((behavior, str(error)))
+            print(behavior, "问题 1 处")
+            continue
+        rows_by_segment = {segment: [] for segment in SEGMENT_LIST}
+        conscious_flag = False
+        for state in state_list:
+            _spec, groups, errors, conscious_flag = load_behavior(behavior, pack, state)
+            all_errors += errors
+            if pack == "base":
+                counted_groups = FILE_GROUPS[""] + FILE_GROUPS["_无意识"]
+            else:
+                counted_groups = file_groups("_" + pack, spec) if pack else GROUP_LIST
+            counts = {segment: sum(len(groups.get((group, segment), [])) for group in counted_groups) for segment in SEGMENT_LIST}
+            print(f"{behavior}{state_suffix(state)}", counts, f"问题 {len(errors)} 处")
+            # 先算好全部内容，全部校验通过后再写文件；各服装状态依次拼进同一份 CSV
+            cloth = cloth_of(spec, state) if state in cloth_states(spec) else None
+            for segment in SEGMENT_LIST:
+                rows_by_segment[segment] += [(group, i, text, cloth) for group in GROUP_LIST for i, text in enumerate(groups.get((group, segment), []))]
         for segment in SEGMENT_LIST:
-            rows = [(group, i, text) for group in GROUP_LIST for i, text in enumerate(groups.get((group, segment), []))]
             rel_path = f"action_{segment}/{spec['dir']}/{behavior}_{segment}.csv"
-            outputs[rel_path] = build_csv(f"action_part_{behavior}_{segment[0]}", rows, conscious_flag, has_part_traits(spec))
+            outputs[rel_path] = build_csv(f"action_part_{behavior}_{segment[0]}", rows_by_segment[segment], conscious_flag, has_part_traits(spec))
     for error in all_errors[:200]:
         print(error)
     if len(all_errors) > 200:

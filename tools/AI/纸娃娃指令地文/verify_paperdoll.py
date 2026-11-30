@@ -38,6 +38,29 @@ for cloth_id, cloth_data in sorted(game_config.config_clothing_tem.items()):
     if cloth_data.clothing_type not in npc.cloth.cloth_wear or not npc.cloth.cloth_wear[cloth_data.clothing_type]:
         if cloth_data.name != "无":
             npc.cloth.cloth_wear[cloth_data.clothing_type] = [cloth_id]
+# 默认穿戴的备份：服装差分（spec 的 cloth_split）按状态穿脱某一格，核对完一种状态再还原
+DEFAULT_CLOTH = {slot: list(cloth_list) for slot, cloth_list in npc.cloth.cloth_wear.items()}
+# 正在核对的服装状态（gen_paperdoll.cloth_of 的返回值）；不拆的指令为 None。expect_cids 按它给 cid 加上状态的偏移
+current_cloth = None
+
+
+def set_cloth_state(spec, state):
+    """按服装状态给测试干员穿脱对应的服装部位（穿上时用默认那件），并记下当前状态；state 为空时只还原默认穿戴
+
+    参数:
+        spec (dict): 该指令的 spec
+        state (str): 服装状态名，空串表示不拆
+    """
+    global current_cloth
+    for slot, cloth_list in DEFAULT_CLOTH.items():
+        npc.cloth.cloth_wear[slot] = list(cloth_list)
+    current_cloth = gen_paperdoll.cloth_of(spec, state)
+    if current_cloth is None:
+        return
+    for premise in current_cloth[1]:
+        slot, worn = gen_paperdoll.CLOTH_PREMISE_SLOT[premise]
+        check(f"服装部位 {slot} 有可穿的衣物（{premise}）", not worn or bool(DEFAULT_CLOTH.get(slot)))
+        npc.cloth.cloth_wear[slot] = list(DEFAULT_CLOTH.get(slot, [])) if worn else []
 
 TIER_CASES = [(None, 0), (201, 1), (202, 1), (203, 2), (204, 2), (211, 3), (212, 3), (213, 4), (214, 4)]
 FALL_TALENTS = [201, 202, 203, 204, 211, 212, 213, 214]
@@ -303,10 +326,10 @@ def check_part_traits(behavior, conscious_flag, samples):
 
 
 def expect_cids(behavior, part, group_list):
-    """若干组在某段应命中的cid集合（只算该组写了的段：部位素质差分的无意识组没有 B2、C2）"""
+    """若干组在某段应命中的cid集合（只算该组写了的段：部位素质差分的无意识组没有 B2、C2；拆了服装状态的指令按当前状态加 cid 偏移）"""
     result = set()
     for group in group_list:
-        cid_value, _premise = gen_paperdoll.group_cid_premise(group, 0)
+        cid_value, _premise = gen_paperdoll.group_cid_premise(group, 0, cloth=current_cloth)
         for suffix in SEGMENT_FILES[part]:
             if suffix not in gen_paperdoll.group_segments(group):
                 continue
@@ -319,13 +342,13 @@ def expand(behavior):
     return talk.code_text_to_draw_text("{" + behavior + "}", 0, True)
 
 
-cache.all_system_setting.draw_setting[20] = 2
-for behavior in behavior_list:
-    section(behavior)
-    player.behavior.behavior_id = behavior
-    check(f"{behavior} 已登记为动作类分段", behavior in game_config.config_talk_common_action_part_type_set)
-    check(f"{behavior} 有ABC三段", sorted(game_config.config_talk_common_cid_list_by_part.get(behavior, {})) == ["A", "B", "C"])
-    samples = []
+def check_behavior(behavior, samples):
+    """核对一个指令（拆了服装状态时为当前这一种状态）的全部组：五档、无意识差分、有意识差分、部位素质差分
+
+    参数:
+        behavior (str): 行为id
+        samples (list): 展开样本 [(状态名, 文本)]，原地追加
+    """
     set_variant(0, False, "")
     # 写了部位素质差分的指令：核对五档等其余各组时先关掉全部部位素质，免得测试干员默认的绝壁、玩家默认的普通阴茎混进来
     trait_flag = gen_paperdoll.has_part_traits(gen_paperdoll.load_spec(behavior))
@@ -381,6 +404,25 @@ for behavior in behavior_list:
         player.pl_ability.jj_size = 1
     set_variant(0, False, "")
     set_fall(None)
+
+
+cache.all_system_setting.draw_setting[20] = 2
+for behavior in behavior_list:
+    section(behavior)
+    player.behavior.behavior_id = behavior
+    check(f"{behavior} 已登记为动作类分段", behavior in game_config.config_talk_common_action_part_type_set)
+    check(f"{behavior} 有ABC三段", sorted(game_config.config_talk_common_cid_list_by_part.get(behavior, {})) == ["A", "B", "C"])
+    samples = []
+    # 拆了服装状态的指令：每种状态把这一格穿上或脱下，各跑一遍完整核对；期望的 cid 只含本状态的，别的状态混进来就对不上
+    spec = gen_paperdoll.load_spec(behavior)
+    for state in gen_paperdoll.cloth_states(spec):
+        if state:
+            section(f"{behavior}@{state}")
+        set_cloth_state(spec, state)
+        state_samples = []
+        check_behavior(behavior, state_samples)
+        samples += [(f"{name}{gen_paperdoll.state_suffix(state)}", text) for name, text in state_samples]
+    set_cloth_state(spec, "")
     if SHOW_SAMPLES:
         seen = set()
         for name, text in samples:

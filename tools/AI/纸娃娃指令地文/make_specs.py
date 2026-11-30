@@ -84,6 +84,24 @@ TABLE["womb_os_caress"] = ("玩弄子宫口", "insert_w", ["womb", "vagina"], ["
 TABLE["stimulate_sigmoid_colon"] = ("玩弄s状结肠", "insert_a", ["anal"], ["breast"], [], [], True, [], [], "阴茎深深插进她的后穴，越过直肠顶到S状结肠的弯折处反复顶弄。体位不限，不要写死。")
 TABLE["stimulate_vagina"] = ("隔着刺激阴道", "insert_a", ["anal", "vagina"], ["clitoris", "breast"], [], [], True, [], [], "阴茎插在她的后穴里，隔着一层肉壁顶弄、刺激小穴；插的是后穴，不是小穴。体位不限，不要写死。")
 
+# H 内外共用的摸类猥亵指令（同一个行为，非 H 与 H 中各一条指令）：写法见写作指南 5.4
+TOUCH_NOTE = "H 内外共用（写作指南 5.4）：非 H 时她只是被他这样摸了一下，H 中（前戏、爱抚时）也会出，两种场合都要说得通；只写这一下抚摸，不写性器与性交。"
+TABLE["touch_head"] = ("摸头", "obscenity", ["hair"], ["face"], [], ["头"], False, [], [], "摸头：他用手掌抚摸她的头顶与头发，顺着发丝轻抚、揉一揉、拍一拍。" + TOUCH_NOTE + "她头上可能有兽耳、角、光环，也可能都没有，不预设。原有固定地文见 data/talk/obscenity/touch_head.csv。按帽子格分有服装、无服装两份（写作指南 3.6）：有服装那份她头上戴着{TargetHatName}（这一格多为发卡、发箍、头花、发绳、蝴蝶结，少数是帽子，另有防风面罩、眼部面具），无服装那份头上什么都没戴。")
+TABLE["touch_face"] = ("摸脸", "obscenity", ["face"], ["mouth", "hair"], [], [], False, [], ["镜片", "镜框", "镜腿", "鼻托"], "摸脸：他用手掌或指尖抚摸、捧住她的脸，摩挲脸颊、下颌、眼角与唇边，拨开垂到脸上的头发。" + TOUCH_NOTE + "按脸上的穿戴分口饰、眼镜、无服装三份（写作指南 3.6）：口饰那份她戴着{TargetMouthDecoName}（可能也戴着眼镜，不预设），嘴与唇边被挡着；眼镜那份她戴着{TargetGlassesName}、没戴口饰，这一格约一半不是眼镜而是眼罩、护目镜、风镜、眼部面具，只写各种东西都说得通的碰触（绕开、碰到、拨正它），不写推眼镜与镜片、镜框这类部件；无服装那份两样都没戴。")
+TABLE["touch_hands"] = ("摸手", "obscenity", ["hands"], [], [], [], False, [], [], "摸手：他握住她的手抚摸，摩挲手背、指节、指尖与掌心，把玩她的手指、与她十指相扣。不是牵着手走路（那是牵手指令）。" + TOUCH_NOTE + "按手套格分有服装、无服装两份（写作指南 3.6）：有服装那份她戴着{TargetGloveName}（这一格多为手套，也有戒指、扇子、袖套、臂甲），无服装那份手上什么都没戴。")
+TABLE["touch_legs"] = ("摸腿", "obscenity", ["legs"], [], [], [], False, [], [], "摸腿：他的手掌抚过她的大腿与小腿，摩挲膝盖、腿侧与大腿内侧，但不碰腿间与私处。" + TOUCH_NOTE + "不预设她穿裙子还是裤子（裙仍禁用）。按袜子格分有服装、无服装两份（写作指南 3.6）：有服装那份她腿上穿着{TargetSocName}（袜一律用占位符，袜字仍禁用），无服装那份腿上没穿袜子。")
+TABLE["touch_feet"] = ("摸脚", "obscenity", ["feet"], ["legs"], [], [], False, ["脚"], [], "摸脚：他捧起她的脚抚摸，摩挲脚背、足弓、脚踝、脚跟与脚趾。可以写脚。" + TOUCH_NOTE + "她穿着鞋时这个指令不能触发（指令前提），脚上不会有鞋，不写鞋（鞋仍禁用）。按袜子格分有服装、无服装两份（写作指南 3.6）：有服装那份她穿着{TargetSocName}（袜一律用占位符，袜字仍禁用），无服装那份光着脚。")
+# 在 TABLE 的基本字段之外另加的开关：tiered_variants（木头人与逆推按攻略程度分五档另写）、part_traits（写部位素质差分）、
+#   non_h（H 内外共用的猥亵指令：不写阴茎与性器，见 gen_paperdoll.NON_H_FORBIDDEN）、
+#   cloth_split（按这一处的服装状态把全部文本源各写一份，取值见 gen_paperdoll.CLOTH_SPLIT，写作指南 3.6）
+FLAGS = {
+    "touch_head": {"tiered_variants": True, "non_h": True, "cloth_split": "hat"},
+    "touch_face": {"tiered_variants": True, "non_h": True, "cloth_split": "face"},
+    "touch_hands": {"tiered_variants": True, "non_h": True, "cloth_split": "gloves"},
+    "touch_legs": {"tiered_variants": True, "part_traits": True, "non_h": True, "cloth_split": "socks"},
+    "touch_feet": {"tiered_variants": True, "part_traits": True, "non_h": True, "cloth_split": "socks"},
+}
+assert set(FLAGS) <= set(TABLE)
 
 
 def dump_specs(spec_map: dict) -> str:
@@ -162,6 +180,7 @@ if __name__ == "__main__":
             "allow_words": allow_words,
             "forbidden": forbidden,
             "notes": notes,
+            **FLAGS.get(behavior, {}),
             "changes": [],
         }
         written += 1

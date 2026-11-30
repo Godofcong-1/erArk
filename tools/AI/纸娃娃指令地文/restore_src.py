@@ -22,18 +22,28 @@ import gen_paperdoll as g  # noqa: E402
 sys.argv = _argv
 
 
-def cid_to_group(cid: int):
-    """把 cid 数值还原成 (组, 序号)；组为档序号（int）或组名（str）
+def cid_to_group(cid: int, spec: dict):
+    """把 cid 数值还原成 (组, 序号, 服装状态)；组为档序号（int）或组名（str），不拆服装状态的指令状态为空
 
     参数:
         cid (int): CSV 里的 cid 数值
+        spec (dict): 该指令的 spec（看 cloth_split）
     返回:
-        tuple: (组, 序号)；认不出时抛 ValueError
+        tuple: (组, 序号, 服装状态)；认不出时抛 ValueError
     """
+    # 服装状态按 cid 的偏移区分：状态序号 = cid // CLOTH_CID_STEP - 1
+    state = ""
+    if cid >= g.CLOTH_CID_STEP:
+        states = g.cloth_states(spec)
+        state_index = cid // g.CLOTH_CID_STEP - 1
+        if states == [""] or state_index >= len(states):
+            raise ValueError(f"认不出的 cid {cid}（spec 的 cloth_split 没有这个服装状态）")
+        state = states[state_index]
+        cid %= g.CLOTH_CID_STEP
     for group in g.GROUP_LIST:
         for index in range(g.TEXTS_PER_GROUP):
-            if g.group_cid_premise(group, index)[0] == cid:
-                return group, index
+            if g.base_cid_premise(group, index)[0] == cid:
+                return group, index, state
     raise ValueError(f"认不出的 cid {cid}")
 
 
@@ -76,40 +86,52 @@ def restore_one(behavior: str) -> str:
         with open(path, encoding="utf-8", newline="") as f:
             disk_csv[rel_path] = f.read()
         for cid, premise, text in read_csv_rows(path):
-            group, index = cid_to_group(cid)
+            group, index, state = cid_to_group(cid, spec)
+            cloth = g.cloth_of(spec, state)
             # 前提也要对得上，防止 cid 规则变过（五档在写了有意识差分时多两个前提、无意识差分在写了部位素质差分时多一个固定权重，各种写法都认）
-            if premise not in {g.group_cid_premise(group, index, flag, trait_flag)[1] for flag in (False, True) for trait_flag in (False, True)}:
+            if premise not in {g.group_cid_premise(group, index, flag, trait_flag, cloth)[1] for flag in (False, True) for trait_flag in (False, True)}:
                 raise ValueError(f"{behavior} {segment} cid {cid} 前提不符：{premise}")
-            groups.setdefault((group, segment), {})[index] = text
+            groups.setdefault((group, segment, state), {})[index] = text
     # 在内存里重新拼出 CSV，与磁盘逐字节比对（有有意识差分的组时，五档按加了监禁前提的写法拼）
-    conscious_flag = any(group in g.CONSCIOUS_PREMISE for group, _segment in groups)
+    conscious_flag = any(group in g.CONSCIOUS_PREMISE for group, _segment, _state in groups)
     # 有部位素质差分的组时，无意识差分与分档体控差分按加了固定权重的写法拼
-    trait_flag = any(group in g.PART_TRAIT_PREMISE for group, _segment in groups)
+    trait_flag = any(group in g.PART_TRAIT_PREMISE for group, _segment, _state in groups)
+    # 服装状态按 spec 的顺序依次拼进同一份 CSV（与 gen_paperdoll 生成时相同）
+    state_list = g.cloth_states(spec)
     for segment in g.SEGMENT_LIST:
-        rows = [(group, i, groups[(group, segment)][i]) for group in g.GROUP_LIST if (group, segment) in groups for i in sorted(groups[(group, segment)])]
+        rows = [
+            (group, i, groups[(group, segment, state)][i], g.cloth_of(spec, state))
+            for state in state_list
+            for group in g.GROUP_LIST
+            if (group, segment, state) in groups
+            for i in sorted(groups[(group, segment, state)])
+        ]
         rel_path = f"action_{segment}/{spec['dir']}/{behavior}_{segment}.csv"
         if g.build_csv(f"action_part_{behavior}_{segment[0]}", rows, conscious_flag, trait_flag) != disk_csv[rel_path]:
             raise ValueError(f"{behavior} {segment} 往返不一致")
-    # 按文件拆开：五档与通用一份，无意识差分一份，其余文件组（如有）各一份
-    for file_suffix, group_list in g.FILE_GROUPS.items():
-        present = [group for group in group_list if any((group, segment) in groups for segment in g.SEGMENT_LIST)]
-        if not present:
-            continue
-        path = os.path.join(g.SRC_DIR, f"{behavior}{file_suffix}.txt")
-        if os.path.exists(path) and not FORCE:
-            continue
-        out = []
-        for group in present:
-            # 只写这一组有的段（部位素质差分的无意识组没有 B2、C2）
-            for segment in g.group_segments(group):
-                out.append(f"## {group} {segment}")
-                texts = groups.get((group, segment), {})
-                out += [texts[i] for i in sorted(texts)]
-                out.append("")
-        os.makedirs(g.SRC_DIR, exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write("\n".join(out))
-    return f"{behavior}: 已还原"
+    # 按文件拆开：每种服装状态各一套；五档与通用一份，无意识差分一份，其余文件组（如有）各一份
+    written = 0
+    for state in state_list:
+        for file_suffix, group_list in g.FILE_GROUPS.items():
+            present = [group for group in group_list if any((group, segment, state) in groups for segment in g.SEGMENT_LIST)]
+            if not present:
+                continue
+            path = os.path.join(g.SRC_DIR, g.src_name(behavior, file_suffix, state))
+            if os.path.exists(path) and not FORCE:
+                continue
+            out = []
+            for group in present:
+                # 只写这一组有的段（部位素质差分的无意识组没有 B2、C2）
+                for segment in g.group_segments(group):
+                    out.append(f"## {group} {segment}")
+                    texts = groups.get((group, segment, state), {})
+                    out += [texts[i] for i in sorted(texts)]
+                    out.append("")
+            os.makedirs(g.SRC_DIR, exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write("\n".join(out))
+            written += 1
+    return f"{behavior}: 已还原 {written} 个文本源" if written else f"{behavior}: 往返一致，文本源都已存在，未改动（--force 覆盖）"
 
 
 if __name__ == "__main__":

@@ -14,8 +14,13 @@ const MODEL = (args && args.model) || 'opus'
 const EFFORT = (args && args.effort) || 'medium'
 const AGENT_OPTS = { model: MODEL, effort: EFFORT }
 const WORKDIR = 'tools/AI/纸娃娃指令地文'
-// 一个指令的全部文本源：base 两个 + 有意识差分四个（与 gen_paperdoll.FILE_GROUPS 一致）
-const FILE_SUFFIXES = ['', '_无意识', '_场合', '_露出', '_隐奸', '_监禁']
+// 一个指令的全部文本源：base 两个 + 有意识差分四个 + 分档体控差分两个 + 部位素质差分（与 gen_paperdoll.FILE_GROUPS 一致）
+const FILE_SUFFIXES = ['', '_无意识', '_场合', '_露出', '_隐奸', '_监禁', '_木头人', '_逆推', '_部位']
+// 拆了服装状态的指令（spec 的 cloth_split）每种状态是一个任务，behavior 为「行为id@服装状态」，文件名为 行为id + 单元后缀 + @服装状态
+const ownFileName = (behavior, suffix) => {
+  const at = behavior.indexOf('@')
+  return at < 0 ? `${behavior}${suffix}.txt` : `${behavior.slice(0, at)}${suffix}${behavior.slice(at)}.txt`
+}
 if (!TASKS.length) {
   throw new Error('args.tasks 为空：先用 cross_check.py --plan 生成分工')
 }
@@ -39,7 +44,7 @@ const DEDUP_SCHEMA = {
 }
 
 function dedupPrompt(task) {
-  const ownFiles = FILE_SUFFIXES.map(s => `${WORKDIR}/src/${task.behavior}${s}.txt`)
+  const ownFiles = FILE_SUFFIXES.map(s => `${WORKDIR}/src/${ownFileName(task.behavior, s)}`)
   return `你负责消除 erArk 的 H 指令「${task.name}」（行为id ${task.behavior}）的纸娃娃地文与其他指令之间的雷同句。
 
 先读 ${WORKDIR}/写作指南.md（清单里有有意识差分的组时重点读 3.4）与本指令的 spec 块（.conda/python.exe ${WORKDIR}/gen_paperdoll.py . ${task.behavior} --show-spec），再读分给你的改写清单 ${WORKDIR}/dedup_plan/${task.behavior}.json（${task.count} 条，每条有组、段、所在文件 file、原句与雷同的其他指令句 others）。
@@ -51,6 +56,7 @@ function dedupPrompt(task) {
 - 新句要按本指令自己的体位、插入部位与动作重新构思：换动作、角度、节奏或细节，而不是只换几个词；仍须符合该组该段的规则：
   - 通用：该段的内容与主语（指南第 2 节；对方主动H 的 B1 是博士被她主导时的回应，见 3.4）、同组任意 A+B+C 拼接说得通、指南第 6 节的硬性规则
   - 五档：该档的语气；无意识差分：她无意识的状态
+  - 行为id 带「@服装状态」的（spec 有 cloth_split 的摸类指令，指南 3.6）：只改这一种服装状态的文件，新句照样要符合这一状态（有服装那份写隔着或绕着那件穿戴，无服装那份是直接触碰、不提那一格的衣物）
   - 有意识差分（常规、对方主动H、爱情旅馆、浴室、群交、露出、隐奸、监禁各组，指南 3.4）：每条都要写出本组的方式（环境、旁人、心理之一），不能是换个组名就通用的普通性爱句；监禁以外的组语气中性不分档；监禁 5 组按各自的攻略程度；不写旁人的具体动作，不预设她被捆绑，「主人」只用在第 4 档与监禁(宠物或奴隶)；常规以外不写「只有两个人」
 - 新句也不能与同组其他句、同池的通用组/五档句雷同，也不能照搬范例（脚本会查）
 - 全部改完后运行两个检查：
