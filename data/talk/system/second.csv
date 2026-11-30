@@ -175,3 +175,6 @@ str,str,int,str,str
 1502,has_been_deep_hypnosis,0,high_1,\n{Name}获得了[已催眠·深]，在催眠状态下，{Name}不会抵抗性任何性行为了
 1503,has_been_complete_hypnosis,0,high_1,\n{Name}获得了[已催眠·极]，可以对{Name}进行最深度的体控催眠或者心控催眠了
 1504,p_no_semen_climax,0,high_1,{Name}的阴茎剧烈地颤抖着，达到了高潮，然而精囊早已空空如也，再也射不出一滴精液，只有一阵阵空虚的痉挛传遍全身
+1505,p_orgasm_small,0,penis_in_t_vagina,在一阵疾风骤雨般的抽送后，{Name}闷哼一声，滚烫的精华喷涌而出，尽数浇灌在{TargetName}颤抖的花心深处。
+1506,p_orgasm_small,0,penis_in_t_vagina,{Name}咬紧牙关，将浓稠滚烫的阳精尽数射进{TargetName}娇嫩的阴道。
+1507,p_orgasm_small,0,penis_in_t_vagina,突然{Name}加快了冲刺的速度，迫使{TargetName}湿热紧致的小穴疯狂绞紧。\n再也把持不住的{Name}，低吼着将滚烫粘稠的浓精喷射在{TargetName}痉挛抽搐的嫩肉深处。
