@@ -271,6 +271,14 @@ class CharacterStatus:
     """ 索要袜子 """
     STATUS_INVITE_TO_BATH = 318
     """ 一起洗澡 """
+    STATUS_TOUCH_FACE = 326
+    """ 摸脸 """
+    STATUS_TOUCH_HANDS = 327
+    """ 摸手 """
+    STATUS_TOUCH_LEGS = 328
+    """ 摸腿 """
+    STATUS_TOUCH_FEET = 329
+    """ 摸脚 """
     STATUS_TOUCH_CLITORIS = 331
     """ 阴蒂爱抚 """
     STATUS_TOUCH_VAGINA = 332

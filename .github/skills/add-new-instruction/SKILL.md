@@ -33,7 +33,7 @@ description: 为 erArk 新增一个玩家指令及其行为、前提、结算、
 ### 第二步：CSV 配置
 
 1. `data/csv/InstructConfig.csv` 加行（14 列）。关键列：`h_mode_show_type`（0全显/1仅非H/2仅H）、`premise_set`（`|`分隔）、`behavior_id`（大写常量名）。
-2. 同一功能需要 H 与日常都可用时：**拆两条指令共用一个行为**（H 版 SEX 类 + `TARGET_IS_H`；非H版 OBSCENITY 类 + `_daily` 后缀 + `NOT_H` + 合意前提如 `T_NORMAL_56_OR_UNCONSCIOUS_FLAG`）。先例：`clyster`/`continue_clyster`。
+2. 同一功能需要 H 与日常都可用时：**拆两条指令共用一个行为**（H 版 SEX 类 + `TARGET_IS_H`；非H版 OBSCENITY 类 + `_daily` 后缀 + `NOT_H` + 合意前提如 `T_NORMAL_56_OR_UNCONSCIOUS_FLAG`）。先例：`clyster`/`continue_clyster`。任何指令的意识与监禁门槛都照第六步第 5 条放宽；摸、抚弄她身体某一处的部位类指令，两版的 `premise_set` 照同一条里的模板写。
 3. `data/csv/Behavior_Data.csv` 加行为（`duration` 分钟数；玩家专属指令 `trigger` 填 `pl`）。
 4. `data/csv/Behavior_Introduce.csv` 加行为介绍。
 5. `data/csv/Behavior_Effect.csv` 加行挂效果 id。**即使结算不走行为结算器，也必须挂空结算 `9999`**——`settle_behavior.py` 只对存在于该表的行为触发口上（纸娃娃地文同样如此）。
@@ -68,6 +68,17 @@ description: 为 erArk 新增一个玩家指令及其行为、前提、结算、
 2. `Script/Core/constant_promise.py` 加枚举：值为小写字符串 cid，docstring 格式 `""" 分类 说明 """`——首词分类决定归属段（约 70 类，如 系统状态/地点_定位/属性_能力/素质_妊娠/特殊flag_无意识/H_绝顶/初次_素质/道具_使用），新前提插到同分类相邻条目旁，勿追加到文件末尾。
 3. `Script/Design/handle_premise/` 按主题选模块加 `@add_premise` 函数（返回 1/0）：19 个主题文件 `handle_premise_<主题>.py`（H / ability / arts / assistant / base_value / body_manage / cloth / dirty / entertainment / fall / first / food / last_cmd / other / place / sp_flag / talent / time / work），选与分类词对应者。
 4. 同步 `tools/ArkEditor/csv/Premise.csv`（四列 `cid,premise_name,premise_type,premise`，`premise_type` 填与 docstring 相同的分类词）。
+5. **意识与监禁的门槛（全部新指令，不限部位类）**：一律放宽，不自行收紧。
+   - 不加 `T_NORMAL_5_6`、`T_UNCONSCIOUS_FLAG_0`、`T_IMPRISONMENT_0` 这类挡掉交互对象无意识或监禁状态的前提：她睡着（睡奸）、醉酒、时停、平然、空气、体控、被监禁时都要能用。纸娃娃地文为这些状态写了无意识差分、分档体控差分、部位素质的无意识组与监禁差分，挡掉就白写了
+   - 要合意门槛时只用 `T_NORMAL_56_OR_UNCONSCIOUS_FLAG`（清醒或处在任意无意识状态都放行），或者照同族更宽的写法（H 中的前戏、插入类同族多数不写意识前提）
+   - 无意识时的实行值判定与结算照同族现有的处理（通用结算里已有守卫），不另加
+   - 觉得某个指令在某种状态下根本做不到、必须挡时，不要自己加，写进方案的风险交给用户决定（「设计有矛盾时取更稳妥的一方」不适用于门槛）
+   - 现有指令里有 19 条带这几个前提（如邀请 H、结束 H、下棋看电影、催眠），都是用户之前定下的，不要顺手改
+   - **部位类指令的前提模板**（摸、抚弄、把玩她身体某一处的指令及其 H 版，如摸头、摸脸、摸手、摸腿、摸脚）：
+     - 非 H 版：`HAVE_TARGET`（`NOT_H` 等由 `h_mode_show_type=1` 与 `tired_type` 自动补上，不用写）
+     - H 版：`HAVE_TARGET|T_NPC_NOT_ACTIVE_H|TARGET_IS_H`
+     - 只有这一处的动作本身做不到时才加部位专属前提，例：摸脚两版加 `TARGET_NOT_WEAR_SHOES`（穿着鞋时不能摸脚）
+     - 先例：`touch_face` / `touch_hands` / `touch_legs` / `touch_feet`（2026-11-30）
 
 ### 第七步：文本（默认用纸娃娃地文）
 

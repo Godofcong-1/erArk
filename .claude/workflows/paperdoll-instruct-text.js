@@ -1,7 +1,7 @@
 export const meta = {
   name: 'paperdoll-instruct-text',
   description: 'H 指令纸娃娃地文：每个指令的每个文本单元一条流水线，写作代理写文本源（base 为五档+通用+无意识差分；场合/露出/隐奸/监禁为 19 种有意识差分；木头人/逆推为按攻略程度分五档的体控差分；对方的部位素质差分，每种素质只分有意识、无意识两组；摸类指令按被摸那一处的服装状态各写一份），独立评审代理挑语义问题，修订代理改正并重新校验',
-  whenToUse: '批量为 H 指令编写纸娃娃地文文本源（只写 tools/AI/纸娃娃指令地文/src 下的文本源，生成 CSV 与入库由主代理做）。args: {instructions: [{behavior, name, example?: [行为id], cloth?: [服装状态]}], units?: ["base"] | ["场合","露出","隐奸","监禁","木头人","逆推","部位"] 的任意组合, skip_write?: [行为id | 行为id:单元] | true, write_only?: true, model?, effort?: 档位 | {write, review, fix}, pack_example?: [行为id]}；units 缺省为 ["base"]；写 base 以外的单元前，该指令的 base 文本源要已经 0 问题；新指令的 spec 块要写上 "tiered_variants": true：base 只写 6 种无意识差分，木头人与逆推由「木头人」「逆推」两个单元按攻略程度分五档另写（旧指令没有这一项，base 仍写 8 种，不跑这两个单元）；spec 块写上 "part_traits": true 的指令才跑「部位」单元，写哪几种素质由主部位推出（gen_paperdoll.py --show-spec 会列出），每种素质写「(有意识)」「(无意识)」两组；spec 块有 "cloth_split" 的指令（摸头、摸脸等，写作指南 3.6）要在 instructions 里写上 cloth（服装状态列表，照 gen_paperdoll.py --show-spec 列出的抄，如 ["有服装","无服装"]），每个单元按状态各派一条流水线，文件名带「@状态」；写某一状态 base 以外的单元前，该状态的 base 要已经 0 问题；pack_example 列出有意识差分已被用户认可的指令，写作代理拿它们的同名文件当范例（只用于场合/露出/隐奸/监禁）；write_only 时只写作不评审；skip_write 列出文本源已由主代理校验为 0 问题的指令（或指令:单元；拆了服装状态的还可以写 指令@状态 或 指令@状态:单元），跳过写作直接评审；规则见 tools/AI/纸娃娃指令地文/写作指南.md，每个指令要先在 spec.json 里有自己那一块（键为行为id）。子代理不改 spec.json，提议的追加项在返回值的 spec_add 里：主代理存成 JSON 文件后运行 make_specs.py --merge=<文件> 合并；skip_write 的指令若有未合并的追加项，先合并再跑',
+  whenToUse: '批量为 H 指令编写纸娃娃地文文本源（只写 tools/AI/纸娃娃指令地文/src 下的文本源，生成 CSV 与入库由主代理做）。args: {instructions: [{behavior, name, example?: [行为id], cloth?: [服装状态], units?: [单元]}], units?: ["base"] | ["场合","露出","隐奸","监禁","木头人","逆推","部位"] 的任意组合, skip_write?: [行为id | 行为id:单元] | true, write_only?: true, model?, effort?: 档位 | {write, review, fix}, pack_example?: [行为id]}；units 缺省为 ["base"]，单个指令写了 units 时用它自己的；模型缺省 opus，思考档位缺省写作 medium、评审 medium、修订 low（effort 传一个档位则三步共用，传对象则只覆盖给出的步骤）；写 base 以外的单元前，该指令的 base 文本源要已经 0 问题；新指令的 spec 块要写上 "tiered_variants": true：base 只写 6 种无意识差分，木头人与逆推由「木头人」「逆推」两个单元按攻略程度分五档另写（旧指令没有这一项，base 仍写 8 种，不跑这两个单元）；spec 块写上 "part_traits": true 的指令才跑「部位」单元（同一批里有的开有的没开时，用该指令自己的 units 加上「部位」），写哪几种素质由主部位推出（gen_paperdoll.py --show-spec 会列出），每种素质写「(有意识)」「(无意识)」两组；spec 块有 "cloth_split" 的指令（摸头、摸脸等，写作指南 3.6）要在 instructions 里写上 cloth（服装状态列表，照 gen_paperdoll.py --show-spec 列出的抄，如 ["有服装","无服装"]），每个单元按状态各派一条流水线，文件名带「@状态」；写某一状态 base 以外的单元前，该状态的 base 要已经 0 问题；pack_example 列出有意识差分已被用户认可的指令，写作代理拿它们的同名文件当范例（只用于场合/露出/隐奸/监禁）；write_only 时只写作不评审；skip_write 列出文本源已由主代理校验为 0 问题的指令（或指令:单元；拆了服装状态的还可以写 指令@状态 或 指令@状态:单元），跳过写作直接评审；规则见 tools/AI/纸娃娃指令地文/写作指南.md，每个指令要先在 spec.json 里有自己那一块（键为行为id）。子代理不改 spec.json，提议的追加项在返回值的 spec_add 里：主代理存成 JSON 文件后运行 make_specs.py --merge=<文件> 合并；skip_write 的指令若有未合并的追加项，先合并再跑',
   phases: [
     { title: 'Write', detail: '每个指令的每个文本单元一个写作代理：写文本源，用 gen_paperdoll.py --check --pack=<单元> 校验到 0 问题；未通过时续写一次。全部写完才进入评审' },
     { title: 'Review', detail: '每个文本单元一个独立评审代理：逐组挑脚本查不出的语义问题，只读不改' },
@@ -13,11 +13,14 @@ export const meta = {
 const INSTRUCTIONS = (args && args.instructions) || []
 const UNITS = (args && Array.isArray(args.units) && args.units.length && args.units) || ['base']
 const MODEL = (args && args.model) || 'opus'
-// 思考档位：用户指定时才传（'low' | 'medium' | 'high' | 'xhigh' | 'max'），否则沿用会话默认；可以是一个档位（三步共用），也可以按步骤分别给 {write, review, fix}
+// 思考档位（'low' | 'medium' | 'high' | 'xhigh' | 'max'）：缺省写作、评审 medium，修订 low（用户 2026-11-30 定）；
+//   传一个档位则三步共用，传 {write, review, fix} 则覆盖其中给出的几步，没给的仍用缺省
+const DEFAULT_EFFORT = { write: 'medium', review: 'medium', fix: 'low' }
 const EFFORT = args && args.effort
 const stageOpts = (stage) => {
-  const effort = EFFORT && typeof EFFORT === 'object' ? EFFORT[stage] : EFFORT
-  return effort ? { model: MODEL, effort } : { model: MODEL }
+  // 字符串档位三步共用；对象只覆盖给出的步骤
+  const effort = typeof EFFORT === 'string' ? EFFORT : (EFFORT && typeof EFFORT === 'object' && EFFORT[stage]) || DEFAULT_EFFORT[stage]
+  return { model: MODEL, effort }
 }
 // 文本源已由主代理跑 --check 确认 0 问题的指令：跳过写作，直接评审（续跑时不必再派写作代理重读一遍）
 // skip_write 为 true 时整批都跳过写作；列表项可以是行为id（该指令的全部单元）或「行为id:单元」
@@ -46,7 +49,9 @@ const PACKS = {
 const TIERED_PACKS = ['木头人', '逆推']
 // 部位：部位素质差分（只有 spec 有 part_traits 的指令写），组数随主部位而定，组名与文档由 gen_paperdoll.py --show-spec 列出
 const TRAIT_UNIT = '部位'
-for (const unit of UNITS) {
+// 每个指令可以用自己的 units 覆盖整批的 units（如只有开了 part_traits 的指令加「部位」）
+const itemUnits = (item) => (Array.isArray(item.units) && item.units.length ? item.units : UNITS)
+for (const unit of [...UNITS, ...((args && args.instructions) || []).flatMap(item => itemUnits(item))]) {
   if (unit !== 'base' && unit !== TRAIT_UNIT && !PACKS[unit]) throw new Error(`不认识的单元 ${unit}：只能是 base、${Object.keys(PACKS).join('、')} 或 ${TRAIT_UNIT}`)
 }
 const isPack = (unit) => unit !== 'base'
@@ -104,8 +109,8 @@ if (!INSTRUCTIONS.length) {
 }
 // 指令 × 服装状态（cloth 缺省为不拆）× 单元
 const clothStates = (item) => (Array.isArray(item.cloth) && item.cloth.length ? item.cloth : [''])
-const WORK_ITEMS = INSTRUCTIONS.flatMap(item => clothStates(item).flatMap(state => UNITS.map(unit => ({ item: { ...item, state }, unit }))))
-log(`共 ${INSTRUCTIONS.length} 个指令（含服装状态 ${INSTRUCTIONS.reduce((n, i) => n + clothStates(i).length, 0)} 份）× ${UNITS.length} 个单元（${UNITS.join('、')}）= ${WORK_ITEMS.length} 项：${INSTRUCTIONS.map(i => i.name + (i.cloth && i.cloth.length ? `(${i.cloth.join('/')})` : '')).join('、')}`)
+const WORK_ITEMS = INSTRUCTIONS.flatMap(item => clothStates(item).flatMap(state => itemUnits(item).map(unit => ({ item: { ...item, state }, unit }))))
+log(`共 ${INSTRUCTIONS.length} 个指令（含服装状态 ${INSTRUCTIONS.reduce((n, i) => n + clothStates(i).length, 0)} 份），共 ${WORK_ITEMS.length} 项：${INSTRUCTIONS.map(i => i.name + (i.cloth && i.cloth.length ? `(${i.cloth.join('/')})` : '') + '[' + itemUnits(i).join('、') + ']').join('、')}；思考档位 写作 ${stageOpts('write').effort}、评审 ${stageOpts('review').effort}、修订 ${stageOpts('fix').effort}`)
 
 // ==== 结构化返回 ====
 const SPEC_ADD_SCHEMA = {

@@ -93,6 +93,7 @@ cid,effect_name,effect_type,effect
 60,TARGET_ADD_SMALL_TERROR,属性_状态,交互对象增加少量恐怖（恐怖刻印补正）
 61,TARGET_ADD_SMALL_DEPRESSION,属性_状态,交互对象增加少量抑郁
 62,TARGET_ADD_SMALL_DISGUST,属性_状态,交互对象增加少量反感（反发刻印补正）
+63,TARGET_ADD_SMALL_DISGUST_NOT_H,属性_状态,交互对象增加少量反感（反发刻印补正），发起者或交互对象在H中时不结算
 70,ADD_SMALL_P_FEEL,属性_状态,自身增加少量阴茎快感
 71,BOTH_ADD_SMALL_LEARN,属性_状态,双方增加少量习得（若没有交互对象则仅增加自己）
 72,ADD_SMALL_LEARN_OLD,属性_状态,（旧占位符，现用81）自己增加少量习得（技巧补正）

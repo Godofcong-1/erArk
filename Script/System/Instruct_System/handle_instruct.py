@@ -2169,6 +2169,30 @@ def handle_touch_car():
     chara_handle_instruct_common_settle(constant.Behavior.TOUCH_CAR, judge = _("初级骚扰"))
 
 
+@add_instruct(constant.Instruct.TOUCH_FACE)
+def handle_touch_face():
+    """处理摸脸指令（H 外，与 H 中的摸脸共用行为，判定失败时换成 LOW_OBSCENITY_ANUS）"""
+    chara_handle_instruct_common_settle(constant.Behavior.TOUCH_FACE, judge = _("初级骚扰"))
+
+
+@add_instruct(constant.Instruct.TOUCH_HANDS)
+def handle_touch_hands():
+    """处理摸手指令（H 外，与 H 中的摸手共用行为，判定失败时换成 LOW_OBSCENITY_ANUS）"""
+    chara_handle_instruct_common_settle(constant.Behavior.TOUCH_HANDS, judge = _("初级骚扰"))
+
+
+@add_instruct(constant.Instruct.TOUCH_LEGS)
+def handle_touch_legs():
+    """处理摸腿指令（H 外，与 H 中的摸腿共用行为，判定失败时换成 LOW_OBSCENITY_ANUS）"""
+    chara_handle_instruct_common_settle(constant.Behavior.TOUCH_LEGS, judge = _("初级骚扰"))
+
+
+@add_instruct(constant.Instruct.TOUCH_FEET)
+def handle_touch_feet():
+    """处理摸脚指令（H 外，与 H 中的摸脚共用行为，判定失败时换成 LOW_OBSCENITY_ANUS）"""
+    chara_handle_instruct_common_settle(constant.Behavior.TOUCH_FEET, judge = _("初级骚扰"))
+
+
 @add_instruct(constant.Instruct.HAND_IN_HAND)
 def handle_handle_in_handle():
     """处理牵手指令"""
@@ -2430,6 +2454,31 @@ def handle_make_lick_anal():
 def handle_ask_pee():
     """处理命令对方小便指令"""
     chara_handle_instruct_common_settle(constant.Behavior.ASK_PEE, judge = _("严重骚扰"))
+
+
+@add_instruct(constant.Instruct.TOUCH_FACE_IN_H)
+def handle_touch_face_in_h():
+    """处理H中的摸脸指令，与非H版共用行为，不做实行值判定"""
+    chara_handle_instruct_common_settle(constant.Behavior.TOUCH_FACE)
+
+
+@add_instruct(constant.Instruct.TOUCH_HANDS_IN_H)
+def handle_touch_hands_in_h():
+    """处理H中的摸手指令，与非H版共用行为，不做实行值判定"""
+    chara_handle_instruct_common_settle(constant.Behavior.TOUCH_HANDS)
+
+
+@add_instruct(constant.Instruct.TOUCH_LEGS_IN_H)
+def handle_touch_legs_in_h():
+    """处理H中的摸腿指令，与非H版共用行为，不做实行值判定"""
+    chara_handle_instruct_common_settle(constant.Behavior.TOUCH_LEGS)
+
+
+@add_instruct(constant.Instruct.TOUCH_FEET_IN_H)
+def handle_touch_feet_in_h():
+    """处理H中的摸脚指令，与非H版共用行为，不做实行值判定"""
+    chara_handle_instruct_common_settle(constant.Behavior.TOUCH_FEET)
+
 
 @add_instruct(constant.Instruct.SEDECU)
 def handle_sedecu():

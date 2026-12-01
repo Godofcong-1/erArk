@@ -45,6 +45,8 @@ const MODE_NOTE = {
   h: '模式 h：只做 H 中的指令（instruct_type SEX，h_mode_show_type=2，前提含 TARGET_IS_H）',
   non_h: '模式 non_h：只做非 H 的指令（h_mode_show_type=1）',
 }[MODE]
+// 意识与监禁门槛：全部新指令一律放宽，不自行收紧；部位类指令另有前提模板（用户 2026-11-30 定，详见 SKILL 第六步第 5 条）
+const PREMISE_GATE_RULE = '意识与监禁门槛（全部新指令，不限部位类）一律照 ${SKILL} 第六步第 5 条放宽：不加 T_NORMAL_5_6、T_UNCONSCIOUS_FLAG_0、T_IMPRISONMENT_0 这类挡掉交互对象无意识或监禁状态的前提（睡奸、醉酒、时停、平然、空气、体控、被监禁时都要能用，纸娃娃地文为这些状态写了差分）；要合意门槛时只用 T_NORMAL_56_OR_UNCONSCIOUS_FLAG，或照同族更宽的写法；无意识时的判定与结算照同族现有的处理；觉得某种状态下根本做不到、必须挡时，不要自己加，写进 risks 交给用户；现有指令里已有的这类前提是用户定下的，不要顺手改。部位类指令（摸、抚弄、把玩她身体某一处的指令及其 H 版，如摸头、摸脸、摸手、摸腿、摸脚）另照同一条里的模板：非 H 版 HAVE_TARGET，H 版 HAVE_TARGET|T_NPC_NOT_ACTIVE_H|TARGET_IS_H，只在这一处的动作本身做不到时加部位专属前提（如摸脚加 TARGET_NOT_WEAR_SHOES）。'.replace('${SKILL}', SKILL)
 const COMMON_RULES = `通用约束：
 - 实施依据 ${SKILL}（逐步照做，含选号核对的「两处 Behavior_Data.csv 都要空闲」、Behavior_Effect.csv 必须有行、常量四处手工维护、ArkEditor 的 csv 同步）；原理见 ${WORKFLOW_DOC}
 - 仓库 CLAUDE.md 的代码指南照常适用：中文注释、每个函数中文文档字符串、优先复用现有前提/结算/函数，不另写一份作用相同的
@@ -240,7 +242,7 @@ ${COMMON_RULES}
 1. 读 ${SKILL} 与 ${WORKFLOW_DOC}。
 2. 找同类指令作参照（调用方给的参考指令优先，再在 data/csv/InstructConfig.csv、Behavior_Data.csv、Behavior_Effect.csv、Behavior_Introduce.csv 里找同一族的现有指令），把参照指令的全部配套读一遍：InstructConfig 行、行为行、效果列、介绍、常量（Script/Core/constant/Behavior.py、BehaviorStr.py、CharacterStatus.py、Script/System/Instruct_System/Instruct.py）、处理函数（handle_instruct.py）、data/talk 下的地文。行为已存在时，把它现有的全部配套读清楚，只补缺的部分。
 3. 结算：逐个弄清参照效果 id 的含义（Script/Core/constant_effect.py 的 docstring 与 Script/Settle/ 下的实现），说明为什么选；模式 shared 时同一行为的结算在 H 内外都会跑，逐个判断每个效果在两种场合是否都合适（例如只适用于日常骚扰的惩罚类效果在 H 中是否会出错或不合理），不合适的给出处理办法（拆效果、加条件、换效果），写进 effects_rationale。
-4. 前提：优先现成前提与参数化 CVP token；指令显示前提参照同族指令（非 H 版通常有 HAVE_TARGET 与合意前提，H 版有 T_NPC_NOT_ACTIVE_H、TARGET_IS_H）；查清 tag 列（猥亵 / 性爱|部位|手 等）在代码里被谁读、影响什么，选合适的值。
+4. 前提：优先现成前提与参数化 CVP token；指令显示前提参照同族指令（非 H 版通常有 HAVE_TARGET 与合意前提，H 版有 T_NPC_NOT_ACTIVE_H、TARGET_IS_H）。${PREMISE_GATE_RULE}查清 tag 列（猥亵 / 性爱|部位|手 等）在代码里被谁读、影响什么，选合适的值。
 5. Web 分类、身体部位列（body_parts）参照同族，查 data/csv/BodyPart.csv 或现有取值确认部位名合法。
 6. ${wantsRegularTalk(item.en_name)
     ? '常规地文（调用方要求写）：参照同族指令的 data/talk 文件（文件位置、前提差分的写法、条数），说明这个行为需要写什么地文；行为已有地文时，判断它在新增的那种场合（H 或非 H）是否说得通，不通就说明要补哪些带前提的行。纸娃娃地文的准备照下一句同样要做。'
@@ -267,7 +269,7 @@ ${JSON.stringify(designs, null, 1)}
    - CharacterStatus.py 的 STATUS_ 值、Behavior_Introduce.csv 的 cid、新效果 id（constant_effect.py 对应分类段内的空闲号）、新前提 cid，都要查重
    - 同一批里的编号互不冲突
 2. 协调：同一族指令的效果列、前提、Web 分类、tag、judge 写法要一致（有差异必须有理由）；instruct_id 与常量名不与现有冲突；Instruct.py 里的定义顺序决定 Web 指令显示顺序，说明插在哪里。
-3. 复核每个设计的 effects_rationale：H 与非 H 共用行为时有没有不合适的效果被漏掉；设计之间有矛盾时取更稳妥的一方并记进 harmonization。
+3. 复核每个设计的 effects_rationale：H 与非 H 共用行为时有没有不合适的效果被漏掉；设计之间有矛盾时取更稳妥的一方并记进 harmonization。例外是前提的门槛：${PREMISE_GATE_RULE}不能以「更稳妥」为由收紧任何指令的意识与监禁门槛，设计里有收紧的改回（部位类改回模板）并记进 harmonization，设计代理认为必须挡的列进 risks 交给用户。
 4. 纸娃娃：各指令 paperdoll.spec_entry 的写法与同族一致（dir、main、notes 的写法、各开关）；调用方没要求常规地文的指令 talk.needed 必须为 false。
 5. 输出与设计同结构的最终方案，所有「待分配」换成真实编号；把常量插入位置、Instruct.py 顺序等实施细节写进各指令的 other_changes。`
 }
@@ -335,7 +337,7 @@ ${JSON.stringify(plan, null, 1)}
 function reviewPrompt(plan, lens, seenNote) {
   const lensRule = {
     数据: `数据与注册视角：CSV 行的列数与格式、编号唯一且两处 Behavior_Data.csv 同步、Behavior_Effect.csv 有行、Behavior_Introduce.csv 有行、常量四处齐全且命名一致、Instruct.py 位置、ArkEditor csv 同步、InstructConfig 的 Web 分类与 body_parts 取值合法、tag 与同族一致；方案里的编号与实际写入的一致`,
-    逻辑: `游戏逻辑视角：H 版与非 H 版指令的显示前提是否只在各自场合出现且与同族一致；judge 用得对不对；处理函数是否正确；共用行为的结算在 H 与非 H 下是否都合理（逐个效果 id 看实现，找出在 H 中会出错或不合理的，例如骚扰惩罚、拒绝后的处理）；新前提 / 新效果的实现是否正确、是否与现有的重复；NPC 能否也触发这个行为（trigger 列）以及是否合理`,
+    逻辑: `游戏逻辑视角：H 版与非 H 版指令的显示前提是否只在各自场合出现且与同族一致；意识与监禁门槛是否放宽、部位类指令是否照模板（${PREMISE_GATE_RULE}收紧了就报）；judge 用得对不对；处理函数是否正确；共用行为的结算在 H 与非 H 下是否都合理（逐个效果 id 看实现，找出在 H 中会出错或不合理的，例如骚扰惩罚、拒绝后的处理）；新前提 / 新效果的实现是否正确、是否与现有的重复；NPC 能否也触发这个行为（trigger 列）以及是否合理`,
     文本: `文本视角：新指令的文本默认全部用纸娃娃地文——调用方没要求常规地文的行为，data/talk 下不应有它们的新增或改动（git status / git diff 查）；${PAPERDOLL_DIR}/spec.json 与 make_specs.py 里本批各行为的块是否齐全、两处一致、与指令动作一致（dir、main、extra、literals、notes），开关是否符合 写作指南.md（新指令 tiered_variants；H 内外共用的猥亵类 non_h；部位素质 part_traits；摸某一处身体的服装状态 cloth_split，取值见 gen_paperdoll.CLOTH_SPLIT）；Behavior_Effect.csv 有行（没有行的行为结算时不出任何文本，纸娃娃地文也不出）${ANY_REGULAR_TALK ? '。调用方要求常规地文的行为：data/talk 下的文件格式（五列、表头 5 行、cid 不重复、无半角逗号）、前提 cid 全部存在、behavior_id 正确；文本是否在 H 与非 H 两种场合都说得通（模式 shared），差分是否与同族一致，有没有语病、人称错误（{Name} 博士、{TargetName} 对方），口上与地文的术语是否用对' : ''}`,
   }[lens]
   return `你是 erArk 指令实施的独立复审代理，视角：${lens}。只读，不改任何文件。

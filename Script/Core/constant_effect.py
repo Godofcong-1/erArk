@@ -181,6 +181,8 @@ class BehaviorEffect:
     """ 属性_状态 交互对象增加少量抑郁 """
     TARGET_ADD_SMALL_DISGUST = 62
     """ 属性_状态 交互对象增加少量反感（反发刻印补正） """
+    TARGET_ADD_SMALL_DISGUST_NOT_H = 63
+    """ 属性_状态 交互对象增加少量反感（反发刻印补正），发起者或交互对象在H中时不结算 """
     ADD_SMALL_P_FEEL = 70
     """ 属性_状态 自身增加少量阴茎快感 """
     BOTH_ADD_SMALL_LEARN = 71

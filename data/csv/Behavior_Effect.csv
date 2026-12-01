@@ -148,6 +148,10 @@ int,str,str
 323,milk,21 - 11 - 12 - 21 - 22 - 42 - 54 - 58 - 111 - CVE_A2_E|1_G_1 - CVE_A2_E|22_G_1 - 336 - 519
 324,invite_to_bath,11 - 12 - 21 - 22 - 537 - 702
 325,ask_copy_key,12 - 62 - 543
+326,touch_face,21 - 63 - 11 - 12 - 22 - 53 - 55 - 58
+327,touch_hands,21 - 63 - 11 - 12 - 22 - 53 - 55 - 58
+328,touch_legs,21 - 63 - 11 - 12 - 58 - 110 - CVE_A2_E|0_G_1 - CVE_A1_E|41_G_1
+329,touch_feet,21 - 63 - 11 - 12 - 58 - 110 - CVE_A2_E|0_G_1 - CVE_A1_E|41_G_1
 
 331,raise_skirt,21 - 11 - 12 - 54 - 58 - 62 - 605
 332,smell_underwear,9999
