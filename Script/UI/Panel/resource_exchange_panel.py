@@ -16,6 +16,8 @@ line_feed.text = "\n"
 line_feed.width = 1
 window_width: int = normal_config.config_normal.text_width
 """ 窗体宽度 """
+TRADE_MAIN_RATE: float = 0.005
+""" 主交易员每级话术带来的价格百分比调整 """
 
 
 def _ensure_trade_setting(res_id: int) -> Dict[str, int]:
@@ -87,8 +89,6 @@ def calculate_trade_multiplier(resouce_id: int, buy_flag: bool) -> Tuple[float, 
     输出: (float乘数, float主交易员加成, float副交易员加成)
     """
 
-    TRADE_MAIN_RATE: float = 0.005
-    """ 主交易员每级话术带来的价格百分比调整 """
     TRADE_SUB_RATE: float = 0.001
     """ 副交易员每级话术带来的价格百分比调整 """
     MIN_BUY_MULTIPLIER: float = 0.5
@@ -887,39 +887,59 @@ class Resource_Exchange_Line_Panel:
         """任命指定资源类型的主交易员"""
 
         from Script.Design import basement
-        from Script.UI.Panel import common_select_NPC
-        from Script.UI.Moudle import panel
+        from Script.UI.Panel import generic_chara_panel
 
         basement.update_work_people()
         target_type = res_type
+
+        candidate_ids = sorted(
+            {
+                npc_id
+                for npc_id in cache.rhodes_island.trade_operator_ids_list
+                if npc_id != 0 and npc_id in cache.character_data
+            }
+        )
+        ability_column = generic_chara_panel.ColumnBuilder.build_ability_col(40, _("话术"))
+
+        def render_trade_bonus(npc_id: int, is_selected: Optional[bool]) -> List[draw.NormalDraw]:
+            """输入：角色 ID 与选择状态；输出：交易加成栏位；功能：显示该角色担任主交易员时的基础加成。"""
+            bonus_draw = draw.NormalDraw()
+            bonus_draw.text = f"+{cache.character_data[npc_id].ability.get(40, 0) * TRADE_MAIN_RATE * 100:.1f}%"
+            return [bonus_draw]
+
         current_main = cache.rhodes_island.resource_type_main_trader.get(target_type, 0)
-
-        def _make(chara_id: int):
-            self._do_assign_main_trader(target_type, chara_id)
-
-        npc_panel: panel.PageHandlePanel = panel.PageHandlePanel([], common_select_NPC.CommonSelectNPCButtonList, 50, 5, window_width, True, False, 0)
-        select_state = {}
-
-        while 1:
-            info_text = _("请选择一名交易员担任【{0}】的主交易员：\n").format(_(target_type))
-            candidate_list = []
-            for npc_id in cache.rhodes_island.trade_operator_ids_list:
-                if npc_id == 0:
-                    continue
-                candidate_list.append([npc_id, _make, [current_main]])
-            if not candidate_list:
-                info_text += _("当前没有可任命的交易员，请先安排干员担任贸易相关工作。\n")
-            npc_panel.text_list = candidate_list
-            return_list, other_return_list, select_state = common_select_NPC.common_select_npc_button_list_func(
-                npc_panel,
-                _("任命主交易员"),
-                info_text,
-                select_state,
-            )
-            choice = flow_handle.askfor_all(return_list)
-            if choice == _("返回"):
-                break
-            current_main = cache.rhodes_island.resource_type_main_trader.get(target_type, 0)
+        current_main_name = cache.character_data[current_main].name if current_main in cache.character_data and current_main else _("空缺")
+        config = generic_chara_panel.GenericPanelConfig(
+            title=_("任命【{0}】的主交易员").format(_(target_type)),
+            mode="SINGLE",
+            columns=[
+                generic_chara_panel.ColumnBuilder.build_name_col(),
+                ability_column,
+                generic_chara_panel.ColumnDef(_("交易加成"), 10, render_trade_bonus),
+            ],
+            filters=[
+                generic_chara_panel.CommonFilters.fall_filter(),
+                generic_chara_panel.CommonFilters.daughter_filter(),
+                generic_chara_panel.CommonFilters.collection_filter(),
+            ],
+            sorters=[
+                generic_chara_panel.CommonSorters.default_id(),
+                generic_chara_panel.SorterDef(
+                    _("话术"),
+                    lambda npc_id: (cache.character_data[npc_id].ability.get(40, 0), npc_id),
+                    reverse=True,
+                )
+            ],
+            categories=[
+                generic_chara_panel.CommonCategories.favorite_priority(),
+            ],
+            data_pool=candidate_ids,
+            description=_("当前主交易员：{0}\n请选择一名交易员担任【{1}】的主交易员。").format(current_main_name, _(target_type)),
+            empty_message=_("当前没有可任命的交易员，请先安排干员担任贸易相关工作。"),
+        )
+        selected_ids = generic_chara_panel.GenericCharacterListPanel(config).draw_and_get_result()
+        if selected_ids:
+            self._do_assign_main_trader(target_type, selected_ids[0])
 
     def _do_assign_main_trader(self, res_type: str, chara_id: int):
         """执行主交易员任命/撤销操作"""

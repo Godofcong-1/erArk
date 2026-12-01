@@ -447,10 +447,14 @@ original_generic_draw = generic_chara_panel.GenericCharacterListPanel.draw_and_g
 basement.update_work_people = lambda: None
 cache.rhodes_island.trade_operator_ids_list = [first.cid]
 trade_configs = []
+trade_panel_states = []
 
 def capture_trade_config(panel):
     """记录交易员选择面板配置并继续运行原面板。"""
     trade_configs.append(panel.config)
+    trade_panel_states.append(
+        (panel.current_sorter_idx, panel.filter_states.copy(), panel.category_states.copy())
+    )
     return original_generic_draw(panel)
 
 
@@ -468,6 +472,17 @@ try:
         and trade_configs[0].mode == "SINGLE"
         and cache.rhodes_island.resource_type_main_trader.get(trade_type) == first.cid,
         repr(trade_error),
+    )
+    trade_config = trade_configs[0] if trade_configs else None
+    trade_state = trade_panel_states[0] if trade_panel_states else None
+    check(
+        "交易员面板启用指定筛选与收藏分类，ID排序为默认",
+        trade_config is not None
+        and [filter_def.name for filter_def in trade_config.filters] == [_("陷落"), _("女儿"), _("收藏")]
+        and [category.name for category in trade_config.categories] == [_("收藏优先")]
+        and not trade_config.categories[0].default_enabled
+        and [sorter.name for sorter in trade_config.sorters][0] == _("默认ID")
+        and trade_state == (0, {0: 0, 1: 0, 2: 0}, [False]),
     )
     trade_bonus_column = trade_configs[0].columns[-1] if trade_configs else None
     expected_trade_bonus = f"+{first.ability.get(40, 0) * resource_exchange_panel.TRADE_MAIN_RATE * 100:.1f}%"
