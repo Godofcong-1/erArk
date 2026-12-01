@@ -29,12 +29,14 @@ class ColumnDef:
         width: int,
         render_func: Callable[[int, Optional[bool]], List[draw.NormalDraw]],
         ability_id: Optional[int] = None,
+        sort_key_func: Optional[Callable[[int], Any]] = None,
     ):
         self.header = header
         self.width = width
         # render_func 接收 (npc_id, is_selected) -> 回传绘制对象列表 (避免颜色污染)
         self.render_func = render_func
         self.ability_id = ability_id
+        self.sort_key_func = sort_key_func
 
 class FilterDef:
     """定义筛选器"""
@@ -172,6 +174,56 @@ class CommonFilters:
             lambda npc_id, opt: True if opt == 0 else (handle_premise.handle_find_self_is_favorite(npc_id) == (opt == 1))
         )
 
+
+class CommonCategories:
+    """内建常用的通用分类优先级集合"""
+
+    @staticmethod
+    def selected_priority(selected_ids: List[int], default_enabled: bool = True) -> CategoryDef:
+        """输入：已选角色 ID 列表与默认开关状态；输出：已选优先分类；功能：让当前已选角色排在前面。"""
+        return CategoryDef(
+            _("已选优先"),
+            lambda npc_id: 0 if npc_id in selected_ids else 1,
+            default_enabled,
+        )
+
+    @staticmethod
+    def favorite_priority(default_enabled: bool = False) -> CategoryDef:
+        """输入：默认开关状态；输出：收藏优先分类；功能：让收藏角色排在前面。"""
+        return CategoryDef(
+            _("收藏优先"),
+            lambda npc_id: 0 if cache.character_data[npc_id].chara_setting.get(2, 0) == 1 else 1,
+            default_enabled,
+        )
+
+    @staticmethod
+    def work_category(default_enabled: bool = False) -> CategoryDef:
+        """输入：默认开关状态；输出：工作分类；功能：按角色当前工作类型分组。"""
+        return CategoryDef(
+            _("工作分类"),
+            lambda npc_id: cache.character_data[npc_id].work.work_type,
+            default_enabled,
+        )
+
+
+class CommonSorters:
+    """内建常用的通用排序器集合"""
+
+    @staticmethod
+    def default_id() -> SorterDef:
+        """输入：无；输出：默认 ID 排序器；功能：按角色 ID 升序排列。"""
+        return SorterDef(_("默认ID"), lambda npc_id: npc_id)
+
+    @staticmethod
+    def from_columns(columns: List[ColumnDef]) -> List[SorterDef]:
+        """输入：栏位列表；输出：栏位排序器列表；功能：为声明了排序键的栏位生成排序器。"""
+        return [
+            SorterDef(column.header, column.sort_key_func)
+            for column in columns
+            if column.sort_key_func is not None
+        ]
+
+
 class ColumnBuilder:
     """用于解析与建构栏位"""
     ABILITY_TYPE_MACROS = {"工作技能": 4, "基础属性": 3}
@@ -204,8 +256,12 @@ class ColumnBuilder:
     ) -> ColumnDef:
         """动态生成能力栏位：格式 A  6 且保证颜色分离"""
         width = max(get_display_width(header_name), 6)
+
+        def get_value(npc_id: int) -> int:
+            return value_func(npc_id) if value_func else cache.character_data[npc_id].ability.get(ability_id, 0)
+
         def render(npc_id: int, is_selected: Optional[bool]) -> List[draw.NormalDraw]:
-            val = value_func(npc_id) if value_func else cache.character_data[npc_id].ability.get(ability_id, 0)
+            val = get_value(npc_id)
             rank = attr_calculation.judge_grade(val)
             rank_color = f"level{rank.lower()}"
 
@@ -227,7 +283,34 @@ class ColumnBuilder:
             draws.append(val_draw)
             
             return draws
-        return ColumnDef(header_name, width, render, ability_id)
+        return ColumnDef(header_name, width, render, ability_id, get_value)
+
+    @staticmethod
+    def build_equipment_col(width: int = 6) -> ColumnDef:
+        """输入：栏位宽度；输出：装备状态栏位；功能：显示干员装备状态与对应颜色。"""
+        def render(npc_id: int, _is_selected: Optional[bool]) -> List[draw.NormalDraw]:
+            equipment_draw = draw.NormalDraw()
+            equipment_draw.text = _("正常")
+            if handle_premise.handle_self_equipment_damaged_ge_2(npc_id):
+                equipment_draw.text = _("损坏")
+                equipment_draw.style = "red"
+            elif handle_premise.handle_self_equipment_maintenance_ge_2(npc_id):
+                equipment_draw.text = _("完美")
+                equipment_draw.style = "spring_green"
+            return [equipment_draw]
+
+        return ColumnDef(_("装备"), width, render)
+
+    @staticmethod
+    def build_work_col(width: int = 16) -> ColumnDef:
+        """输入：栏位宽度；输出：当前工作栏位；功能：显示干员当前工作的名称。"""
+        def render(npc_id: int, _is_selected: Optional[bool]) -> List[draw.NormalDraw]:
+            work_draw = draw.NormalDraw()
+            work_type_id = cache.character_data[npc_id].work.work_type
+            work_draw.text = game_config.config_work_type[work_type_id].name
+            return [work_draw]
+
+        return ColumnDef(_("当前工作"), width, render)
 
     @classmethod
     def parse(
@@ -240,6 +323,10 @@ class ColumnBuilder:
         for fmt_str in format_list:
             if fmt_str == "名字":
                 columns.append(cls.build_name_col())
+            elif fmt_str == "装备":
+                columns.append(cls.build_equipment_col())
+            elif fmt_str == "当前工作":
+                columns.append(cls.build_work_col())
             elif fmt_str.startswith("@"):
                 # 宏展开，直接解包整包的资料
                 macro_type = fmt_str[1:]

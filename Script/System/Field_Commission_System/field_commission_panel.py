@@ -527,32 +527,11 @@ class CommissionDraw:
                     value -= 1
             return value
 
-        # 以通用宏解析角色与工作技能栏，并注入装备加成数值计算。
+        # 以通用宏解析全部栏位，并注入与排序共用的装备加成数值计算。
         columns = generic_chara_panel.ColumnBuilder.parse(
-            ["名字", "@工作技能"],
+            ["名字", "@工作技能", "装备", "当前工作"],
             ability_value_factory=lambda ability_id: lambda npc_id: get_effective_ability(npc_id, ability_id),
         )
-        skill_columns = [column for column in columns if column.ability_id is not None]
-
-        def render_equipment(npc_id: int, is_selected: bool) -> List[draw.NormalDraw]:
-            equipment_draw = draw.NormalDraw()
-            equipment_draw.text = _("正常")
-            if handle_premise.handle_self_equipment_damaged_ge_2(npc_id):
-                equipment_draw.text = _("损坏")
-                equipment_draw.style = "red"
-            elif handle_premise.handle_self_equipment_maintenance_ge_2(npc_id):
-                equipment_draw.text = _("完美")
-                equipment_draw.style = "spring_green"
-            return [equipment_draw]
-
-        def render_work(npc_id: int, is_selected: bool) -> List[draw.NormalDraw]:
-            work_draw = draw.NormalDraw()
-            work_type_id = cache.character_data[npc_id].work.work_type
-            work_draw.text = game_config.config_work_type[work_type_id].name
-            return [work_draw]
-
-        columns.append(generic_chara_panel.ColumnDef(_("装备"), 6, render_equipment))
-        columns.append(generic_chara_panel.ColumnDef(_("当前工作"), 16, render_work))
 
         # 分类开关可组合启用，并按配置顺序决定优先级。
         selection_state = {"ids": self.send_npc_list.copy()}
@@ -563,32 +542,11 @@ class CommissionDraw:
             generic_chara_panel.CommonFilters.collection_filter(),
         ]
         categories = [
-            generic_chara_panel.CategoryDef(
-                _("已选优先"),
-                lambda npc_id: 0 if npc_id in selection_state["ids"] else 1,
-                default_enabled=True,
-            ),
-            generic_chara_panel.CategoryDef(
-                _("收藏优先"),
-                lambda npc_id: 0 if cache.character_data[npc_id].chara_setting.get(2, 0) == 1 else 1,
-            ),
-            generic_chara_panel.CategoryDef(
-                _("工作分类"),
-                lambda npc_id: cache.character_data[npc_id].work.work_type,
-            ),
+            generic_chara_panel.CommonCategories.selected_priority(selection_state["ids"]),
+            generic_chara_panel.CommonCategories.favorite_priority(),
+            generic_chara_panel.CommonCategories.work_category(),
         ]
-        sorters = [
-            generic_chara_panel.SorterDef(_("默认ID"), lambda npc_id: npc_id),
-        ]
-        for column in skill_columns:
-            ability_id = column.ability_id
-            if ability_id is not None:
-                sorters.append(
-                    generic_chara_panel.SorterDef(
-                        column.header,
-                        lambda npc_id, current_ability_id=ability_id: get_effective_ability(npc_id, current_ability_id),
-                    )
-                )
+        sorters = [generic_chara_panel.CommonSorters.default_id()] + generic_chara_panel.CommonSorters.from_columns(columns)
         other_toggles = [
             generic_chara_panel.ToggleDef(
                 _("装备加成"),

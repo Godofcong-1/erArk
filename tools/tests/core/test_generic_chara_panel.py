@@ -113,6 +113,71 @@ check(
     and all(column.render_func(first.cid, None)[1].text.strip() == "6" for column in parsed_skill_columns),
 )
 
+dynamic_selected_ids = [first.cid]
+selected_category = generic_chara_panel.CommonCategories.selected_priority(dynamic_selected_ids)
+dynamic_selected_ids[:] = [second.cid]
+check(
+    "通用已选优先分类读取动态名单且默认开启",
+    selected_category.default_enabled
+    and selected_category.sort_key_func(second.cid) < selected_category.sort_key_func(first.cid),
+)
+
+original_favorites = [character.chara_setting.get(2, 0) for character in (first, second)]
+first.chara_setting[2] = 1
+second.chara_setting[2] = 0
+favorite_category = generic_chara_panel.CommonCategories.favorite_priority()
+first_original_work = first.work.work_type
+second_original_work = second.work.work_type
+first.work.work_type = -10
+second.work.work_type = -9
+work_category = generic_chara_panel.CommonCategories.work_category(default_enabled=True)
+common_sorters = generic_chara_panel.CommonSorters.from_columns(parsed_columns)
+check(
+    "通用收藏优先、工作分类與栏位排序预设",
+    not favorite_category.default_enabled
+    and favorite_category.sort_key_func(first.cid) < favorite_category.sort_key_func(second.cid)
+    and work_category.default_enabled
+    and work_category.sort_key_func(first.cid) == -10
+    and work_category.sort_key_func(second.cid) == -9
+    and len(common_sorters) == len(parsed_skill_columns)
+    and [sorter.name for sorter in common_sorters] == [column.header for column in parsed_skill_columns]
+    and generic_chara_panel.CommonSorters.default_id().sort_key_func(first.cid) == first.cid,
+)
+first.work.work_type = first_original_work
+second.work.work_type = second_original_work
+for character, favorite_value in zip((first, second), original_favorites):
+    character.chara_setting[2] = favorite_value
+
+original_equipment_damaged = generic_chara_panel.handle_premise.handle_self_equipment_damaged_ge_2
+original_equipment_maintenance = generic_chara_panel.handle_premise.handle_self_equipment_maintenance_ge_2
+equipment_column = generic_chara_panel.ColumnBuilder.build_equipment_col()
+try:
+    generic_chara_panel.handle_premise.handle_self_equipment_damaged_ge_2 = lambda _npc_id: False
+    generic_chara_panel.handle_premise.handle_self_equipment_maintenance_ge_2 = lambda _npc_id: False
+    normal_equipment = equipment_column.render_func(first.cid, None)[0]
+    generic_chara_panel.handle_premise.handle_self_equipment_maintenance_ge_2 = lambda _npc_id: True
+    perfect_equipment = equipment_column.render_func(first.cid, None)[0]
+    generic_chara_panel.handle_premise.handle_self_equipment_damaged_ge_2 = lambda _npc_id: True
+    damaged_equipment = equipment_column.render_func(first.cid, None)[0]
+finally:
+    generic_chara_panel.handle_premise.handle_self_equipment_damaged_ge_2 = original_equipment_damaged
+    generic_chara_panel.handle_premise.handle_self_equipment_maintenance_ge_2 = original_equipment_maintenance
+work_column = generic_chara_panel.ColumnBuilder.build_work_col()
+parsed_common_columns = generic_chara_panel.ColumnBuilder.parse(["装备", "当前工作"])
+check(
+    "装备与当前工作常用栏位及解析宏",
+    equipment_column.width == 6
+    and normal_equipment.text == _("正常")
+    and normal_equipment.style == "standard"
+    and perfect_equipment.text == _("完美")
+    and perfect_equipment.style == "spring_green"
+    and damaged_equipment.text == _("损坏")
+    and damaged_equipment.style == "red"
+    and work_column.width == 16
+    and work_column.render_func(first.cid, None)[0].text == game_config.config_work_type[first_original_work].name
+    and [column.header for column in parsed_common_columns] == [_("装备"), _("当前工作")],
+)
+
 
 column_panel = generic_chara_panel.GenericCharacterListPanel(
     generic_chara_panel.GenericPanelConfig(
@@ -529,6 +594,14 @@ try:
     commissioned_skill_column = next(column for column in commission_configs[0].columns if column.header == commissioned_skill_name)
     commissioned_skill_sorter = next(sorter for sorter in commission_configs[0].sorters if sorter.name == commissioned_skill_name)
     equipment_toggle = commission_configs[0].other_toggles[0]
+    check(
+        "外勤面板使用通用栏位、分类与排序预设",
+        [column.header for column in commission_configs[0].columns][-2:] == [_("装备"), _("当前工作")]
+        and [category.name for category in commission_configs[0].categories]
+        == [_("已选优先"), _("收藏优先"), _("工作分类")]
+        and commission_configs[0].sorters[0].name == _("默认ID")
+        and len(commission_configs[0].sorters) == len(commission_configs[0].columns) - 2,
+    )
     maintenance_premise = field_commission_panel.handle_premise.handle_self_equipment_maintenance_ge_2
     field_commission_panel.handle_premise.handle_self_equipment_maintenance_ge_2 = lambda *args: True
     try:
