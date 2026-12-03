@@ -83,6 +83,18 @@ TABLE["stimulate_g_point"] = ("刺激G点", "insert_v", ["vagina"], ["clitoris",
 TABLE["womb_os_caress"] = ("玩弄子宫口", "insert_w", ["womb", "vagina"], ["breast"], [], [], True, [], [], "阴茎插到小穴最深处，龟头抵着子宫口研磨、顶弄、画圈玩弄，不插进子宫。体位不限，不要写死。")
 TABLE["stimulate_sigmoid_colon"] = ("玩弄s状结肠", "insert_a", ["anal"], ["breast"], [], [], True, [], [], "阴茎深深插进她的后穴，越过直肠顶到S状结肠的弯折处反复顶弄。体位不限，不要写死。")
 TABLE["stimulate_vagina"] = ("隔着刺激阴道", "insert_a", ["anal", "vagina"], ["clitoris", "breast"], [], [], True, [], [], "阴茎插在她的后穴里，隔着一层肉壁顶弄、刺激小穴；插的是后穴，不是小穴。体位不限，不要写死。")
+TABLE["external_womb_massage"] = (
+    "体外子宫按摩",
+    "foreplay",
+    ["womb"],
+    ["hands", "vagina", "face"],
+    [],
+    [],
+    False,
+    [],
+    ["插进", "插入", "抽插", "肉棒", "阴茎"],
+    "体外子宫按摩（H 前戏指令）：他用手掌、指腹或拳峰在她的小腹外侧按压、揉按、画圈、顶压，隔着肚皮精准定位并刺激体内的子宫（{womb}/{womb_s}）。纯粹是体外手法爱抚，不插入、不写阴茎（不用 {penis}/{penis_s}）；体位不限，不写死躺或坐。注意 {hands}/{hands_s} 指的是她的手（如她捂着小腹或抓住他的手腕），不要用来指代他的手；不要把肚皮外侧的按压写成直接触碰到子宫内壁。原有固定地文见 data/talk/sex/external_womb_massage.csv（只参考手法素材，不要照抄）。",
+)
 
 # H 内外共用的摸类猥亵指令（同一个行为，非 H 与 H 中各一条指令）：写法见写作指南 5.4
 TOUCH_NOTE = "H 内外共用（写作指南 5.4）：非 H 时她只是被他这样摸了一下，H 中（前戏、爱抚时）也会出，两种场合都要说得通；只写这一下抚摸，不写性器与性交。"
@@ -95,6 +107,7 @@ TABLE["touch_feet"] = ("摸脚", "obscenity", ["feet"], ["legs"], [], [], False,
 #   non_h（H 内外共用的猥亵指令：不写阴茎与性器，见 gen_paperdoll.NON_H_FORBIDDEN）、
 #   cloth_split（按这一处的服装状态把全部文本源各写一份，取值见 gen_paperdoll.CLOTH_SPLIT，写作指南 3.6）
 FLAGS = {
+    "external_womb_massage": {"tiered_variants": True, "part_traits": True},
     "touch_head": {"tiered_variants": True, "non_h": True, "cloth_split": "hat"},
     "touch_face": {"tiered_variants": True, "non_h": True, "cloth_split": "face"},
     "touch_hands": {"tiered_variants": True, "non_h": True, "cloth_split": "gloves"},

@@ -493,6 +493,21 @@
     "notes": "阴茎在她的兽耳上磨蹭（她有兽耳）。兽耳形状因干员而异，只写各种兽耳都说得通的动作。",
     "changes": ["forbidden 增加 绒/毛茸/耳毛：有兽耳素质的干员里有杜林、萨卡兹、阿戈尔、黎博利等耳朵不一定带毛的种族，不预设耳朵有绒毛", "forbidden 增加 竖/耷拉/垂耳/长耳/卷成：兽耳有立耳、垂耳、圆耳、长耳之分，不预设耳形与长短", "forbidden 增加 裹住/包裹：小圆耳等耳形包不住阴茎，只写贴、蹭、压、刮、抵", "forbidden 增加 耳道：不写插进耳道这类不合生理的动作", "forbidden 增加 尾巴：有兽耳不等于有尾巴，不预设身体特征"]
   },
+  "external_womb_massage": {
+    "name": "体外子宫按摩",
+    "dir": "foreplay",
+    "main": ["womb"],
+    "extra": ["hands", "vagina", "face"],
+    "items": [],
+    "literals": [],
+    "penis_required": false,
+    "allow_words": [],
+    "forbidden": ["插进", "插入", "抽插", "肉棒", "阴茎"],
+    "notes": "体外子宫按摩（H 前戏指令）：他用手掌、指腹或拳峰在她的小腹外侧按压、揉按、画圈、顶压，隔着肚皮精准定位并刺激体内的子宫（{womb}/{womb_s}）。纯粹是体外手法爱抚，不插入、不写阴茎（不用 {penis}/{penis_s}）；体位不限，不写死躺或坐。注意 {hands}/{hands_s} 指的是她的手（如她捂着小腹或抓住他的手腕），不要用来指代他的手；不要把肚皮外侧的按压写成直接触碰到子宫内壁。原有固定地文见 data/talk/sex/external_womb_massage.csv（只参考手法素材，不要照抄）。",
+    "tiered_variants": true,
+    "part_traits": true,
+    "changes": []
+  },
   "face_hug_anal_sex": {
     "name": "对面抱位肛交",
     "dir": "insert_a",
