@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Optional
 from types import FunctionType
 from Script.Core import cache_control, game_type, get_text, flow_handle, constant
 from Script.UI.Moudle import draw, panel
@@ -468,465 +468,187 @@ class CommissionDraw:
                 break
 
     def adjust_send_npc(self, commision_id: int):
-        """
-        调整派遣人员
-        Keyword arguments:
-        commision_id -- 委托编号
-        """
+        """输入：委托编号 int；输出：无；功能：用通用选人面板调整派遣人员。"""
+
+        from Script.UI.Panel import generic_chara_panel
 
         commision_data = game_config.config_commission[commision_id]
         commision_people = commision_data.people
-        self.now_commision_id = commision_id
 
-        # --- 解析限定干员用于自动勾选 ---
-        required_chars_adv = []
-        try:
-            if commision_data.demand and commision_data.demand != "无" and str(commision_data.demand) != "-1":
-                for d in str(commision_data.demand).split("&"):
-                    parts = d.split("_")
-                    if parts[0] == "c" and len(parts) >= 2:
-                        required_chars_adv.append(int(parts[1]))
-        except Exception:
-            pass # 容错处理
-
-        # --- 自动勾选限定干员 ---
+        # 只允许当前满足出勤条件的干员作为新候选；已选人员仍保留在列表中，以便取消选择。
+        eligible_ids = []
         for npc_id in cache.npc_id_got:
-            if npc_id == 0: continue
-            if cache.character_data[npc_id].adv in required_chars_adv:
-                if npc_id not in self.send_npc_list:
-                    # 检查是否满足最基本的出勤前提，满足才自动勾选
-                    if (handle_premise.handle_normal_2(npc_id) and 
-                        handle_premise.handle_normal_7(npc_id) and 
-                        not handle_premise.handle_self_equipment_damaged_ge_3(npc_id) and 
-                        not handle_premise.handle_work_is_warden(npc_id) and 
-                        not handle_premise.handle_is_assistant(npc_id) and 
-                        not handle_premise.handle_self_visitor_flag_1(npc_id)):
-                        self.send_npc_list.append(npc_id)
+            if npc_id == 0 or npc_id not in cache.character_data:
+                continue
+            if handle_premise.handle_self_visitor_flag_1(npc_id):
+                continue
+            if handle_premise.handle_is_assistant(npc_id):
+                continue
+            if handle_premise.handle_work_is_warden(npc_id):
+                continue
+            if not handle_premise.handle_normal_2(npc_id):
+                continue
+            if not handle_premise.handle_normal_7(npc_id):
+                continue
+            if handle_premise.handle_self_equipment_damaged_ge_3(npc_id):
+                continue
+            eligible_ids.append(npc_id)
 
-        # --- 修复原版Bug：保留已有队长，或指定第一个选中的人为队长 ---
-        if getattr(self, 'lead_chara_id', 0) == 0 and len(self.send_npc_list) > 0:
-            self.lead_chara_id = self.send_npc_list[0]
-        elif not hasattr(self, 'lead_chara_id'):
+        # 委托限定角色在符合出勤条件时自动加入派遣名单。
+        required_chars_adv = set()
+        demand_text = str(commision_data.demand)
+        if demand_text and demand_text not in {"无", "-1"}:
+            for demand in demand_text.split("&"):
+                parts = demand.split("_")
+                if parts[0] == "c" and len(parts) >= 2:
+                    try:
+                        required_chars_adv.add(int(parts[1]))
+                    except ValueError:
+                        continue
+        for npc_id in eligible_ids:
+            if cache.character_data[npc_id].adv in required_chars_adv and npc_id not in self.send_npc_list:
+                self.send_npc_list.append(npc_id)
+
+        if not hasattr(self, "lead_chara_id"):
             self.lead_chara_id = 0
+        if self.lead_chara_id == 0 and self.send_npc_list:
+            self.lead_chara_id = next((npc_id for npc_id in self.send_npc_list if npc_id != 0), 0)
 
-        # 分页、筛选与排序的局部状态
-        chara_list_page = 0
-        sort_skill_id = 0
-        filter_work = 0         # 0:不筛选, 1:有工作, 2:无工作
-        filter_fall = 0         # 0:不筛选, 1:无, 2:有, 3:爱情, 4:隶属
-        filter_daughter = 0     # 0:不筛选, 1:是, 2:否
-        filter_collection = 0   # 0:不筛选, 1:是, 2:否
-        
-        sort_selected_first = True   # 已选优先(默认开启)
-        sort_collection_first = False# 收藏优先(默认关闭)
-        sort_work_toggle = False     # 工作排序(默认关闭)
-        
-        show_equip_modifier = True # 是否在面板中计算装备加成
-        
-        def pass_func(): pass
+        # 装备加成开关默认开启，并与技能显示和技能排序共用同一状态。
+        equipment_bonus_enabled = [True]
 
-        # 辅助函数：根据开关获取最终能力值 (加入装备判定)
-        def get_eff_ability(n_id: int, a_id: int) -> int:
-            val = cache.character_data[n_id].ability.get(a_id, 0)
-            if show_equip_modifier:
-                if handle_premise.handle_self_equipment_maintenance_ge_2(n_id) and val < 8:
-                    val += 1
-                if handle_premise.handle_self_equipment_damaged_ge_2(n_id) and val > 0:
-                    val -= 1
-            return val
+        # 计算与原选人界面一致的装备修正能力值。
+        def get_effective_ability(npc_id: int, ability_id: int) -> int:
+            value = cache.character_data[npc_id].ability.get(ability_id, 0)
+            if equipment_bonus_enabled[0]:
+                if handle_premise.handle_self_equipment_maintenance_ge_2(npc_id) and value < 8:
+                    value += 1
+                if handle_premise.handle_self_equipment_damaged_ge_2(npc_id) and value > 0:
+                    value -= 1
+            return value
 
-        # 动态获取需要显示的工作技能字典，并过滤掉多余字符
-        skill_columns = []
-        for tem_ability_cid in game_config.config_ability:
-            ability_data = game_config.config_ability[tem_ability_cid]
-            if ability_data.ability_type == 4:  # 4 代表工作技能
-                col_name = ability_data.name.replace(_("技能"), "")
-                skill_columns.append((col_name, tem_ability_cid))
+        # 以通用宏解析全部栏位，并注入与排序共用的装备加成数值计算。
+        columns = generic_chara_panel.ColumnBuilder.parse(
+            ["名字", "@工作技能", "装备", "当前工作"],
+            ability_value_factory=lambda ability_id: lambda npc_id: get_effective_ability(npc_id, ability_id),
+        )
 
-        while 1:
-            return_list = []
-            line = draw.LineDraw("-", self.width)
-            line.draw()
-
-            # --- 1. 绘制当前进度指示器 ---
-            demand_label = draw.NormalDraw()
-            demand_label.text = _("\n当前派遣进度： ")
-            demand_label.draw()
-            
-            # 人数
-            current_people = len(self.send_npc_list)
-            people_col = "spring_green" if current_people >= commision_people else "red"
-            people_draw = draw.NormalDraw()
-            people_draw.text = _("[人数({0}/{1})] ").format(current_people, commision_people)
-            people_draw.style = people_col
-            people_draw.draw()
-            
-            # 使用原生引擎直接解析并绘制其他所有需求进度（包括龙门币、材料、能力、限定角色等）
-            demand_str = str(commision_data.demand)
-            if demand_str and demand_str != "无" and demand_str != "-1":
-                for part in demand_str.split("&"):
-                    _temp_type, t_full, t_sat = process_commission_text(part, False, False, self.send_npc_list, "", "", True)
-                    d = draw.NormalDraw()
-                    d.text = f"[{t_full.strip()}] "
-                    d.style = "spring_green" if t_sat else "red"
-                    d.draw()
-                
-            line_feed.draw()
-
-            # --- 2. 绘制当前派遣信息 ---
-            info_text = _("（无意识/重伤/特殊职位等无法出勤）\n")
-            info_text += _("队长：")
-            if self.lead_chara_id != 0:
-                info_text += cache.character_data[self.lead_chara_id].name
-            else:
-                info_text += _("无")
-            info_text += _("。队员：")
-            for npc_id in self.send_npc_list:
-                if npc_id == self.lead_chara_id: continue
-                info_text += cache.character_data[npc_id].name + " "
-            
-            info_draw = draw.NormalDraw()
-            info_draw.text = info_text + "\n\n"
-            info_draw.width = self.width
-            info_draw.draw()
-
-            # --- 3. 绘制筛选与排序按钮区 ---
-            # 3. 绘制筛选与排序按钮区
-            filter_draw = draw.NormalDraw()
-            filter_draw.text = _(" 筛选: ")
-            filter_draw.draw()
-            
-            btn_width = 19
-            work_filter_names = [_("不筛选"), _("有"), _("无")]
-            fall_filter_names = [_("不筛选"), _("无"), _("有"), _("爱情"), _("隶属")]
-            bool_filter_names = [_("不筛选"), _("是"), _("否")]
-
-            btn_work = draw.CenterButton(_("[工作:{0}]").format(work_filter_names[filter_work]), "filter_work", btn_width, cmd_func=pass_func, normal_style="gold_enrod" if filter_work else "standard")
-            btn_work.draw()
-            return_list.append(btn_work.return_text)
-
-            btn_fall = draw.CenterButton(_("[陷落:{0}]").format(fall_filter_names[filter_fall]), "filter_fall", btn_width, cmd_func=pass_func, normal_style="gold_enrod" if filter_fall else "standard")
-            btn_fall.draw()
-            return_list.append(btn_fall.return_text)
-            
-            btn_daughter = draw.CenterButton(_("[女儿:{0}]").format(bool_filter_names[filter_daughter]), "filter_daughter", btn_width, cmd_func=pass_func, normal_style="gold_enrod" if filter_daughter else "standard")
-            btn_daughter.draw()
-            return_list.append(btn_daughter.return_text)
-            
-            btn_collection = draw.CenterButton(_("[收藏:{0}]").format(bool_filter_names[filter_collection]), "filter_collection", btn_width, cmd_func=pass_func, normal_style="gold_enrod" if filter_collection else "standard")
-            btn_collection.draw()
-            return_list.append(btn_collection.return_text)
-            
-            line_feed.draw()
-            
-            sort_draw = draw.NormalDraw()
-            sort_draw.text = _(" 排序: ")
-            sort_draw.draw()
-            
-            btn_sort_sel = draw.CenterButton(_("[已选优先]"), "sort_sel", 12, cmd_func=pass_func, normal_style="gold_enrod" if sort_selected_first else "standard")
-            btn_sort_sel.draw()
-            return_list.append(btn_sort_sel.return_text)
-            
-            btn_sort_col = draw.CenterButton(_("[收藏优先]"), "sort_col", 12, cmd_func=pass_func, normal_style="gold_enrod" if sort_collection_first else "standard")
-            btn_sort_col.draw()
-            return_list.append(btn_sort_col.return_text)
-            
-            btn_sort_work = draw.CenterButton(_("[工作排序]"), "sort_work", 12, cmd_func=pass_func, normal_style="gold_enrod" if sort_work_toggle else "standard")
-            btn_sort_work.draw()
-            return_list.append(btn_sort_work.return_text)
-            
-            equip_toggle_status = _("开") if show_equip_modifier else _("关")
-            btn_equip_toggle = draw.CenterButton(_("[装备加成:{0}] ").format(equip_toggle_status), "toggle_equip", btn_width, cmd_func=pass_func, normal_style="gold_enrod" if show_equip_modifier else "standard")
-            btn_equip_toggle.draw()
-            return_list.append(btn_equip_toggle.return_text)
-
-            line_feed.draw()
-            
-            sort_draw2 = draw.NormalDraw()
-            sort_draw2.text = _(" 技能排序: ")
-            sort_draw2.draw()
-            
-            btn_default = draw.CenterButton(
-                _("[默认ID] "), "sort_0", 10, 
-                cmd_func=pass_func, normal_style="gold_enrod" if sort_skill_id == 0 else "standard"
+        # 分类开关可组合启用，并按配置顺序决定优先级。
+        selection_state = {"ids": self.send_npc_list.copy()}
+        filters = [
+            generic_chara_panel.CommonFilters.work_filter(),
+            generic_chara_panel.CommonFilters.fall_filter(),
+            generic_chara_panel.CommonFilters.daughter_filter(),
+            generic_chara_panel.CommonFilters.collection_filter(),
+        ]
+        categories = [
+            generic_chara_panel.CommonCategories.selected_priority(selection_state["ids"]),
+            generic_chara_panel.CommonCategories.favorite_priority(),
+            generic_chara_panel.CommonCategories.work_category(),
+        ]
+        sorters = [generic_chara_panel.CommonSorters.default_id()] + generic_chara_panel.CommonSorters.from_columns(columns)
+        other_toggles = [
+            generic_chara_panel.ToggleDef(
+                _("装备加成"),
+                default_enabled=True,
+                show_state=True,
+                on_toggle=lambda enabled: equipment_bonus_enabled.__setitem__(0, enabled),
             )
-            btn_default.draw()
-            return_list.append(btn_default.return_text)
-            
-            # 技能排序按钮
-            for name, sid in skill_columns:
-                btn_text = f"[{name}] "
-                btn = draw.CenterButton(
-                    btn_text, f"sort_{sid}", len(btn_text) * 2, 
-                    cmd_func=pass_func, normal_style="gold_enrod" if sort_skill_id == sid else "standard"
+        ]
+
+        # 保留已选人员（即使其状态刚变为不可出勤），以便玩家可以在本界面移除。
+        data_pool = sorted(set(eligible_ids).union(npc_id for npc_id in self.send_npc_list if npc_id in cache.character_data))
+
+        def render_demand_status(demand: str) -> tuple[str, bool]:
+            """输入：委托需求字符串；输出：显示文本与是否满足；功能：重新计算该需求的动态进度。"""
+            _item_type, full_text, satisfied = process_commission_text(demand, False, False, selection_state["ids"], "", "", True)
+            return full_text.strip(), satisfied
+
+        def get_draft_leader_id() -> int:
+            """输入：无；输出：当前队长角色 ID 或 0；功能：计算暂定名单下的队长。"""
+            if self.lead_chara_id != 0 and self.lead_chara_id in selection_state["ids"]:
+                return self.lead_chara_id
+            return next((npc_id for npc_id in selection_state["ids"] if npc_id != 0), 0)
+
+        def render_demand_status_row(demand: str) -> tuple[str, bool]:
+            """输入：委托需求字符串；输出：带括号的进度与达标状态；功能：生成单项委托需求显示。"""
+            text, satisfied = render_demand_status(demand)
+            return f"[{text}]", satisfied
+
+        def render_roster_status() -> Optional[tuple[str, Optional[bool]]]:
+            """输入：无；输出：暂定队伍信息或无；功能：只在有选人时显示队长与队员。"""
+            leader_id = get_draft_leader_id()
+            if not leader_id or leader_id not in cache.character_data:
+                return None
+            member_names = [
+                cache.character_data[npc_id].name
+                for npc_id in selection_state["ids"]
+                if npc_id != 0 and npc_id != leader_id and npc_id in cache.character_data
+            ]
+            members_text = " ".join(member_names) if member_names else _("无")
+            return _("队长：{0}  队员：{1}").format(cache.character_data[leader_id].name, members_text), None
+
+        def render_demand_summary() -> tuple[str, bool]:
+            """输入：无；输出：需求总状态标签与是否全部满足；功能：汇总人数和委托条件并显示图标。"""
+            all_satisfied = len(selection_state["ids"]) >= commision_people
+            if demand_text and demand_text not in {"无", "-1"}:
+                all_satisfied = all_satisfied and all(
+                    render_demand_status(demand)[1]
+                    for demand in demand_text.split("&")
                 )
-                btn.draw()
-                return_list.append(btn.return_text)
+            status_icon = "⭕" if all_satisfied else "❌"
+            return f"{_('需求')}{status_icon}:", all_satisfied
 
-            line_feed.draw()
-            line_feed.draw()
-            line.draw()
-
-            # --- 4. 绘制表头 (包含动态高亮与独立的豎槓) ---
-            name_btn_width = 24 
-            
-            prefix_draw = draw.NormalDraw()
-            prefix_draw.text = " " * name_btn_width
-            prefix_draw.draw()
-            
-            for col_name, _id in skill_columns:
-                col_draw = draw.NormalDraw()
-                col_draw.text = f"{col_name}"
-                if sort_skill_id == _id:
-                    col_draw.style = "gold_enrod"
-                else:
-                    col_draw.style = "standard"
-                col_draw.draw()
-                
-                bar_draw = draw.NormalDraw()
-                bar_draw.text = "|"
-                bar_draw.draw()
-                
-            suffix_draw = draw.NormalDraw()
-            suffix_draw.text = _("装备|当前工作")
-            suffix_draw.draw()
-            
-            line_feed.draw()
-
-            # --- 5. 获取并过滤人员列表 ---
-            valid_npc_list = []
-            for npc_id in cache.npc_id_got:
-                if npc_id == 0: continue
-                if handle_premise.handle_self_visitor_flag_1(npc_id): continue
-                if handle_premise.handle_is_assistant(npc_id): continue
-                if handle_premise.handle_work_is_warden(npc_id): continue
-                if not handle_premise.handle_normal_2(npc_id): continue
-                if not handle_premise.handle_normal_7(npc_id): continue
-                if handle_premise.handle_self_equipment_damaged_ge_3(npc_id): continue
-                
-                # 筛选工作
-                has_work = False
-                if handle_premise.handle_have_work(npc_id):
-                    has_work = True
-                if filter_work == 1 and not has_work: continue
-                if filter_work == 2 and has_work: continue
-                
-                # 筛选陷落 (0:不筛选, 1:无, 2:有, 3:爱情, 4:隶属)
-                now_level = attr_calculation.get_character_fall_level(npc_id, True)
-                is_love, is_obey = False, False
-                if now_level > 0:
-                    is_love = True
-                elif now_level < 0:
-                    is_obey = True
-                has_fall = is_love or is_obey
-                if filter_fall == 1 and has_fall: continue
-                if filter_fall == 2 and not has_fall: continue
-                if filter_fall == 3 and not is_love: continue
-                if filter_fall == 4 and not is_obey: continue
-
-                # 筛选女儿 (0:不筛选, 1:是, 2:否)
-                is_daughter = False
-                if handle_premise.handle_self_is_player_daughter(npc_id):
-                    is_daughter = True
-                if filter_daughter == 1 and not is_daughter: continue
-                if filter_daughter == 2 and is_daughter: continue
-
-                # 筛选收藏 (0:不筛选, 1:是, 2:否) (值为1即代表收藏)
-                is_collected = False
-                if handle_premise.handle_find_self_is_favorite(npc_id):
-                    is_collected = True
-                if filter_collection == 1 and not is_collected: continue
-                if filter_collection == 2 and is_collected: continue
-
-                valid_npc_list.append(npc_id)
-            
-            # 执行综合排序逻辑
-            valid_npc_list.sort(
-                key=lambda x: (
-                    0 if (sort_selected_first and x in self.send_npc_list) else 1,
-                    0 if (sort_collection_first and cache.character_data[x].chara_setting.get(2, 0) == 1) else 1,
-                    -get_eff_ability(x, sort_skill_id) if sort_skill_id != 0 else 0,
-                    cache.character_data[x].work.work_type if sort_work_toggle else 0,
-                    x
+        status_rows = [
+            [
+                generic_chara_panel.StatusDef(
+                    "",
+                    render_demand_summary,
+                    left_align_row=True,
+                ),
+                generic_chara_panel.StatusDef(
+                    "",
+                    lambda: (
+                        f"[{_('派遣人数')} {len(selection_state['ids'])}/{commision_people}]",
+                        len(selection_state["ids"]) >= commision_people,
+                    ),
+                ),
+            ]
+        ]
+        if demand_text and demand_text not in {"无", "-1"}:
+            status_rows[0].extend(
+                generic_chara_panel.StatusDef(
+                    "",
+                    lambda current_demand=demand: render_demand_status_row(current_demand),
                 )
+                for demand in demand_text.split("&")
             )
+        status_rows.append([generic_chara_panel.StatusDef("", render_roster_status)])
 
-            # --- 6. 分页计算 ---
-            chara_per_page = 20
-            total_pages = max(1, (len(valid_npc_list) + chara_per_page - 1) // chara_per_page)
-            if chara_list_page >= total_pages: chara_list_page = total_pages - 1
-            if chara_list_page < 0: chara_list_page = 0
-            
-            start_idx = chara_list_page * chara_per_page
-            end_idx = min(start_idx + chara_per_page, len(valid_npc_list))
-            current_page_charas = valid_npc_list[start_idx:end_idx]
+        config = generic_chara_panel.GenericPanelConfig(
+            title=_("调整派遣人员"),
+            mode="MULTI",
+            columns=columns,
+            filters=filters,
+            sorters=sorters,
+            categories=categories,
+            other_toggles=other_toggles,
+            data_pool=data_pool,
+            max_select=commision_people,
+            description=_("无意识、重伤、特殊职位等状态的干员无法出勤。"),
+            empty_message=_("当前没有符合出勤条件的干员。"),
+            status_rows=status_rows,
+        )
+        selector = generic_chara_panel.GenericCharacterListPanel(config)
+        selector.selected_ids = selection_state["ids"]
+        selected_ids = selector.draw_and_get_result()
 
-            # --- 7. 遍历渲染当前页干员 ---
-            for npc_id in current_page_charas:
-                character_data = cache.character_data[npc_id]
-                name = character_data.name
-                id_str = str(character_data.adv).rjust(4, '0')
-                
-                # 勾选框、星号与名字
-                check_mark = "√" if npc_id in self.send_npc_list else " "
-                is_collected = character_data.chara_setting.get(2, 0) == 1
-                star_str = "⭐" if is_collected else "  "
-                
-                name_str = f"[{check_mark}][{id_str}]{star_str}{name}"
-                name_str = attr_calculation.pad_display_width(name_str, name_btn_width)
-                btn_style = "gold_enrod" if npc_id in self.send_npc_list else "standard"
-                name_btn = draw.LeftButton(
-                    name_str, str(npc_id), name_btn_width, 
-                    normal_style=btn_style,
-                    cmd_func=self.select_this_npc, args=(npc_id,)
-                )
-                name_btn.draw()
-                return_list.append(name_btn.return_text)
-
-                # 渲染工作技能数值数据
-                for col_name, col_id in skill_columns:
-                    val = get_eff_ability(npc_id, col_id)
-                    rank = attr_calculation.judge_grade(val)
-                    rank_color = f"level{rank.lower()}"
-                    
-                    rank_draw = draw.NormalDraw()
-                    rank_draw.text = attr_calculation.pad_display_width(rank, 3)
-                    rank_draw.style = rank_color
-                    rank_draw.draw()
-                    
-                    val_draw = draw.NormalDraw()
-                    val_draw.text = f"{val}|"
-                    val_draw.draw()
-                
-                # 渲染装备状态
-                equip_text = _("正常")
-                equip_color = "standard"
-                if handle_premise.handle_self_equipment_damaged_ge_2(npc_id):
-                    equip_text = _("损坏")
-                    equip_color = "red"
-                elif handle_premise.handle_self_equipment_maintenance_ge_2(npc_id):
-                    equip_text = _("完美")
-                    equip_color = "spring_green"
-                
-                equip_draw = draw.NormalDraw()
-                equip_draw.text = f"{equip_text}"
-                equip_draw.style = equip_color
-                equip_draw.draw()
-
-                # 將裝備與工作間的 | 符號獨立繪製
-                bar_draw = draw.NormalDraw()
-                bar_draw.text = "|"
-                bar_draw.draw()
-
-                # 渲染当前工作
-                work_type_id = character_data.work.work_type
-                work_name = game_config.config_work_type[work_type_id].name
-                work_draw = draw.NormalDraw()
-                work_draw.text = f"{work_name}"
-                work_draw.draw()
-                
-                line_feed.draw()
-            
-            # 补充空行以固定列表显示高度
-            for i in range(chara_per_page - len(current_page_charas)):
-                line_feed.draw()
-
-            # --- 8. 绘制底部：翻页操作区 ---
-            line_feed.draw()
-            line.draw()
-            
-            if chara_list_page > 0:
-                prev_page_btn = draw.LeftButton(_("[888]上一页"), "888", 12, cmd_func=pass_func)
-                prev_page_btn.draw()
-                return_list.append(prev_page_btn.return_text)
-            else:
-                prev_page_btn = draw.NormalDraw()
-                prev_page_btn.text = _("[888]上一页")
-                prev_page_btn.style = "deep_gray"
-                prev_page_btn.width = 12
-                prev_page_btn.draw()
-            
-            page_info = draw.NormalDraw()
-            page_info.text = _("  [{0}/{1}页]  ").format(chara_list_page + 1, total_pages)
-            page_info.draw()
-            
-            if chara_list_page < total_pages - 1:
-                next_page_btn = draw.LeftButton(_("[222]下一页"), "222", 12, cmd_func=pass_func)
-                next_page_btn.draw()
-                return_list.append(next_page_btn.return_text)
-            else:
-                next_page_btn = draw.NormalDraw()
-                next_page_btn.text = _("[222]下一页")
-                next_page_btn.style = "deep_gray"
-                next_page_btn.width = 12
-                next_page_btn.draw()
-
-            line_feed.draw()
-            line_feed.draw()
-            back_draw = draw.CenterButton(_("[完成 / 返回]"), _("返回"), window_width)
-            back_draw.draw()
-            return_list.append(back_draw.return_text)
-            
-            # --- 9. 处理界面按键 ---
-            yrn = flow_handle.askfor_all(return_list)
-            
-            if yrn == "888":
-                chara_list_page -= 1
-            elif yrn == "222":
-                chara_list_page += 1
-            elif yrn == "filter_work":
-                filter_work = (filter_work + 1) % 3
-                chara_list_page = 0
-            elif yrn == "filter_fall":
-                filter_fall = (filter_fall + 1) % 5
-                chara_list_page = 0
-            elif yrn == "filter_daughter":
-                filter_daughter = (filter_daughter + 1) % 3
-                chara_list_page = 0
-            elif yrn == "filter_collection":
-                filter_collection = (filter_collection + 1) % 3
-                chara_list_page = 0
-            elif yrn == "sort_sel":
-                sort_selected_first = not sort_selected_first
-                chara_list_page = 0
-            elif yrn == "sort_col":
-                sort_collection_first = not sort_collection_first
-                chara_list_page = 0
-            elif yrn == "sort_work":
-                sort_work_toggle = not sort_work_toggle
-                chara_list_page = 0
-            elif yrn == "toggle_equip":
-                show_equip_modifier = not show_equip_modifier
-            elif yrn.startswith("sort_"):
-                sort_skill_id = int(yrn.split("_")[1])
-                chara_list_page = 0
-            elif yrn == back_draw.return_text:
-                break
-
-    def select_this_npc(self, character_id: int):
-        """
-        选择当前人物
-        Keyword arguments:
-        character_id -- 人物id
-        """
-        if character_id in self.send_npc_list:
-            self.send_npc_list.remove(character_id)
-            # 如果队长被取消
-            if character_id == self.lead_chara_id:
-                # 如果还有其他人，则第一个人为队长
-                if len(self.send_npc_list):
-                    self.lead_chara_id = self.send_npc_list[0]
-                else:
-                    self.lead_chara_id = 0
-        else:
-            # 如果人数已经满了，则不添加
-            max_people = game_config.config_commission[self.now_commision_id].people
-            if len(self.send_npc_list) >= max_people:
-                return
-            self.send_npc_list.append(character_id)
-            # 第一个被任命的人为队长
-            if len(self.send_npc_list) == 1:
-                self.lead_chara_id = character_id
+        # 返回键只放弃本次调整；确认键可以将空列表作为有效的清空选择。
+        if selected_ids is None:
+            return
+        self.send_npc_list = selected_ids
+        if self.lead_chara_id not in self.send_npc_list:
+            self.lead_chara_id = next((npc_id for npc_id in self.send_npc_list if npc_id != 0), 0)
 
     def add_this_vehicle(self, vehicle_id: int):
         """
